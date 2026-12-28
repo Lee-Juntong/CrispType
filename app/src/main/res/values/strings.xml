@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">轻言 CrispType</string>
+    <string name="ime_service_name">轻言 CrispType · 双语离线净音输入法</string>
+    <string name="subtype_bilingual_cn_en">中英双语混输 (轻言 CrispType)</string>
+    <string name="subtype_en_us">English (Tech)</string>
+    <string name="subtype_voice_bilingual">轻言 CrispType 净音语音 (去停顿/语气词)</string>
+</resources>

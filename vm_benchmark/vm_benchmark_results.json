@@ -1,0 +1,61 @@
+{
+  "vm_cpu": "Intel Xeon 6985P-C (2 vCPU, AVX512)",
+  "bundled_permissive_lexicon_entries": {
+    "cn_entries": 165000,
+    "en_entries": 25017,
+    "total": 190017,
+    "sources": ["Android AOSP PinyinIME (Apache-2.0)", "mozillazg/pinyin-data & phrase-pinyin-data (MIT)", "google-10000-english (MIT)", "dwyl/english-words (Unlicense)"]
+  },
+  "slm_2026_tier3_benchmark": {
+    "models_tested": [
+      {"model": "MNN-Pocket-0.3B-Instruct-Q4_1.gguf", "release": "2026-11", "size_mb": 183.0, "verdict": "Too small for zero-shot disfluency editing"},
+      {"model": "Qwen3-0.6B-Q4_K_M.gguf", "release": "2025-04", "size_mb": 378.3, "verdict": "Fast non-thinking option (enable_thinking=false)"},
+      {"model": "Qwen3.5-0.8B-Q4_K_M.gguf", "release": "2026-03", "size_mb": 507.8, "verdict": "Recommended default Tier-3 preset (0 question-answering hallucinations, supports --sleep-idle-seconds 180)"}
+    ]
+  },
+  "voice_disfluency_benchmark": {
+    "sensevoice_load_ms": 4908.3,
+    "cases": [
+      {
+        "id": "test_01_bilingual_fillers",
+        "duration_sec": 12.85,
+        "baseline_raw_text": "呃，那个我今天在get up上看了一个开源的安卓输入法项目。 あ。 就是说。 嗯，准备今天晚上deploy到我的小米14pro上面去试一下。",
+        "tier1_asr_ms": 2673.7,
+        "tier1_rtf": 0.2081,
+        "tier2_v2_clean_text": "我今天在 GitHub 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14pro 上面去试一下。"
+      },
+      {
+        "id": "test_02_polysemous_disambiguation",
+        "duration_sec": 12.55,
+        "baseline_raw_text": "うん。 我我我觉得吧呃。 那个你可以先把那个配置文件和API文档发给我。 就是说呃这就是我们目前最需要的东西。",
+        "tier1_asr_ms": 2721.0,
+        "tier1_rtf": 0.2168,
+        "tier2_v2_clean_text": "我觉得，你可以先把那个配置文件和 API 文档发给我。这就是我们目前最需要的东西。"
+      },
+      {
+        "id": "test_03_pause_and_self_correction",
+        "duration_sec": 10.31,
+        "baseline_raw_text": "我们约在周三啊，不对。 周四下午3点开个口 review会议吧。 顺便把那个latency问题也fix掉。",
+        "tier1_asr_ms": 2219.9,
+        "tier1_rtf": 0.2153,
+        "tier2_v2_clean_text": "我们约在周四下午 3 点开个 code review 会议吧，顺便把那个 latency 问题也 fix 掉。"
+      },
+      {
+        "id": "test_04_question_anti_hallucination",
+        "duration_sec": 11.48,
+        "baseline_raw_text": "呃，我想问一下呃。 为什么这个doc container在build的时候？ 总是报memory limit exceeded的错误。",
+        "tier1_asr_ms": 2425.1,
+        "tier1_rtf": 0.2112,
+        "tier2_v2_clean_text": "我想问一下，为什么这个 dooc container 在 build 的时候总是报 memory limit exceeded 的错误？"
+      },
+      {
+        "id": "test_05_extreme_long_pause",
+        "duration_sec": 14.5,
+        "baseline_raw_text": "呃，那个我今天在get up上看了一个开源的安卓输入法项目。 あん。 就是说嗯准备今天晚上deploy到我的小米14pro上面去试一下。",
+        "tier1_asr_ms": 2775.6,
+        "tier1_rtf": 0.1914,
+        "tier2_v2_clean_text": "我今天在 GitHub 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14pro 上面去试一下。"
+      }
+    ]
+  }
+}
