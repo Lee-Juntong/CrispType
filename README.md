@@ -18,6 +18,6 @@
 ## 持久化签名与一键激活 GitHub Actions 自动发版
 
 1. **配置持久化签名密钥（保证后续升级无缝覆盖安装）**：在仓库 `Settings -> Secrets and variables -> Actions` 中添加私有密钥包 `CRISPTYPE_SIGNING_README.txt` 中的 4 项 Secrets：`SIGNING_KEYSTORE_BASE64`、`SIGNING_KEY_ALIAS`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_PASSWORD`。
-2. **激活自动构建并发布 Release APK**：打开 [`ci/release-apk.yml`](ci/release-apk.yml) 点击右上角 **Edit**，将路径重命名为 `.github/workflows/release-apk.yml` 提交即可自动编译并发布 `v1.2.0` Release APK；或直接在 [新建 Release 页面](https://github.com/Lee-Juntong/CrispType/releases/new?tag=v1.2.0&title=CrispType+v1.2.0) 拖入已签名的 `CrispType-android-arm64-v1.2.0.apk`。
+2. **激活自动构建并发布 Release APK**：仓库已启用 [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml) 自动构建流水线（每次推送代码或 `v*` 标签自动拉取宽松词库、复用持久化密钥签名并发布 GitHub Release）；首版签名安装包可直接前往 [Releases 页面](https://github.com/Lee-Juntong/CrispType/releases/tag/v1.2.0) 下载。
 
 第三方宽松开源组件声明详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
