@@ -3,6 +3,7 @@
 
 package io.github.leejuntong.crisptype
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,22 +16,37 @@ import android.os.Looper
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 /**
- * Custom Canvas-rendered HyperOS Minimalist Keycap View (v1.2.0).
+ * CrispType (轻言) v1.5.0 — Zero-Lag Multi-Touch Rollover HyperOS Keycap View:
+ *
+ * - Instant `onPressFeedback` on `ACTION_DOWN` (zero-latency tactile response)
+ * - In-place property mutation + `invalidate()` (zero View recreation during fast typing or Shift/CapsLock)
+ * - Generous `24dp` fast-typing touch-slop forgiveness so rapid two-thumb rolls never drop keystrokes
+ * - 60fps unclipped floating swipe-up blue symbol capsule & pulse ring animation
  */
 class HyperOsKeyCapView(
     context: Context,
     var primaryText: String = "",
     var subText: String = "",
+    var swipePreviewSymbol: String = subText,
     var iconType: IconType = IconType.NONE,
+    var shiftMode: ShiftVisualMode = ShiftVisualMode.LOWER,
+    var actionEnterLabel: String = "",
+    var isAccentFilledAction: Boolean = false,
+    var fontScale: Float = 1.0f,
     var isFuncKey: Boolean = false,
     var isDarkTheme: Boolean = false,
     var isActiveHighlight: Boolean = false,
+    var isVoiceRecordingActive: Boolean = false,
     var isBilingualCnMode: Boolean = true,
     var bottomLeftRadiusDp: Float = 8.5f,
     var bottomRightRadiusDp: Float = 8.5f,
+    var onPressFeedback: (() -> Unit)? = null,
     var onTap: (() -> Unit)? = null,
     var onSwipeUpOrHold: (() -> Unit)? = null
 ) : View(context) {
@@ -44,23 +60,44 @@ class HyperOsKeyCapView(
         RETURN_ARROW
     }
 
+    enum class ShiftVisualMode {
+        LOWER,
+        SHIFT_ONCE,
+        CAPS_LOCK
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isPressedDown = false
     private var downX = 0f
     private var downY = 0f
     private var holdConsumed = false
 
+    private var dragUpProgress = 0f
+    private var burstProgress = -1f
+    private var burstAnimator: ValueAnimator? = null
+
     private val cardRect = RectF()
     private val shadowRect = RectF()
+    private val floatRect = RectF()
     private val cardPath = Path()
     private val shadowPath = Path()
     private val iconPath = Path()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val floatBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val floatHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val floatTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
     private val primaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val actionTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -71,12 +108,20 @@ class HyperOsKeyCapView(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
 
     private val longPressRunnable = Runnable {
         if (isPressedDown && !holdConsumed && onSwipeUpOrHold != null) {
             holdConsumed = true
             isPressedDown = false
-            invalidate()
+            dragUpProgress = 0f
+            if (swipePreviewSymbol.isNotEmpty()) {
+                startSwipeUpBurstEffect()
+            } else {
+                invalidate()
+            }
             onSwipeUpOrHold?.invoke()
         }
     }
@@ -85,7 +130,37 @@ class HyperOsKeyCapView(
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
 
     private fun sp(v: Float): Float =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v * fontScale, resources.displayMetrics)
+
+    private fun blendColor(c1: Int, c2: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        val a = (Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * f).toInt()
+        val r = (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * f).toInt()
+        val g = (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * f).toInt()
+        val b = (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * f).toInt()
+        return Color.argb(a, r, g, b)
+    }
+
+    private fun startSwipeUpBurstEffect() {
+        burstAnimator?.cancel()
+        burstProgress = 0f
+        burstAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                burstProgress = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        burstAnimator?.cancel()
+        burstAnimator = null
+        mainHandler.removeCallbacks(longPressRunnable)
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -93,28 +168,46 @@ class HyperOsKeyCapView(
         val h = height.toFloat()
         if (w <= 2f || h <= 2f) return
 
-        val padH = dp(2.8f)
-        val padTop = dp(3.0f)
-        val padBot = dp(4.0f)
+        val padH = dp(2.6f)
+        val padTop = dp(2.8f)
+        val padBot = dp(3.8f)
         val shadowOffset = dp(1.1f)
 
+        val accentBlue = if (isDarkTheme) Color.parseColor("#3B82F6") else Color.parseColor("#2563EB")
+        val accentPressed = if (isDarkTheme) Color.parseColor("#2563EB") else Color.parseColor("#1D4ED8")
+
+        val isCapsLocked = iconType == IconType.SHIFT && shiftMode == ShiftVisualMode.CAPS_LOCK
+        val isShiftOnce = iconType == IconType.SHIFT && shiftMode == ShiftVisualMode.SHIFT_ONCE
+
         val bgNormal = when {
-            isActiveHighlight && iconType == IconType.SHIFT ->
-                if (isDarkTheme) Color.parseColor("#3B82F6") else Color.parseColor("#DCE6FF")
+            isVoiceRecordingActive && iconType == IconType.SPACE_MIC ->
+                if (isDarkTheme) Color.parseColor("#1E3A8A") else Color.parseColor("#DCE6FF")
+            isCapsLocked || isAccentFilledAction -> accentBlue
+            isShiftOnce ->
+                if (isDarkTheme) Color.parseColor("#1E3A8A") else Color.parseColor("#DBEAFE")
             isFuncKey ->
                 if (isDarkTheme) Color.parseColor("#1D2029") else Color.parseColor("#DFE3EA")
             else ->
                 if (isDarkTheme) Color.parseColor("#2A2D39") else Color.parseColor("#FFFFFF")
         }
-        val bgPressed = if (isDarkTheme) Color.parseColor("#3A3E4E") else Color.parseColor("#E3E7F0")
+        val bgPressed = when {
+            isCapsLocked || isAccentFilledAction -> accentPressed
+            isVoiceRecordingActive && iconType == IconType.SPACE_MIC ->
+                if (isDarkTheme) Color.parseColor("#1E40AF") else Color.parseColor("#BFDBFE")
+            else ->
+                if (isDarkTheme) Color.parseColor("#3D4254") else Color.parseColor("#DCE3EE")
+        }
+        val bgSwipeTint = if (isDarkTheme) Color.parseColor("#1E3A8A") else Color.parseColor("#DBEAFE")
         val shadowColor = if (isDarkTheme) Color.parseColor("#0D0F14") else Color.parseColor("#CFD4DF")
 
         val txtColor = when {
-            isActiveHighlight && iconType == IconType.SHIFT && isDarkTheme -> Color.WHITE
-            isActiveHighlight && iconType == IconType.SHIFT -> Color.parseColor("#1D4ED8")
+            isCapsLocked || isAccentFilledAction -> Color.WHITE
+            isShiftOnce -> if (isDarkTheme) Color.parseColor("#93C5FD") else Color.parseColor("#1D4ED8")
+            isVoiceRecordingActive && iconType == IconType.SPACE_MIC ->
+                if (isDarkTheme) Color.parseColor("#93C5FD") else Color.parseColor("#1D4ED8")
             else -> if (isDarkTheme) Color.parseColor("#F3F4F6") else Color.parseColor("#1A1C20")
         }
-        val subColor = if (isDarkTheme) Color.parseColor("#868D9B") else Color.parseColor("#9AA0AA")
+        val subColor = if (isDarkTheme) Color.parseColor("#8A92A2") else Color.parseColor("#949BA7")
 
         val rTop = dp(8.5f)
         val rBl = dp(bottomLeftRadiusDp)
@@ -130,65 +223,191 @@ class HyperOsKeyCapView(
         cardRect.set(padH, padTop, w - padH, h - padBot)
         cardPath.reset()
         cardPath.addRoundRect(cardRect, radii, Path.Direction.CW)
-        fillPaint.color = if (isPressedDown) bgPressed else bgNormal
+
+        val baseFill = if (isPressedDown || isPressed) bgPressed else bgNormal
+        val glowFactor = when {
+            swipePreviewSymbol.isNotEmpty() && dragUpProgress > 0.02f -> dragUpProgress * 0.85f
+            swipePreviewSymbol.isNotEmpty() && burstProgress in 0f..0.99f -> (1f - burstProgress) * 0.85f
+            else -> 0f
+        }
+        fillPaint.color = if (glowFactor > 0f) blendColor(baseFill, bgSwipeTint, glowFactor) else baseFill
         canvas.drawPath(cardPath, fillPaint)
 
         val cx = cardRect.centerX()
         val cy = cardRect.centerY()
 
         when (iconType) {
-            IconType.SHIFT -> drawShiftVector(canvas, cx, cy, txtColor)
+            IconType.SHIFT -> drawShiftOrCapsVector(canvas, cx, cy, txtColor)
             IconType.BACKSPACE -> drawBackspaceVector(canvas, cx, cy, txtColor)
-            IconType.RETURN_ARROW -> drawReturnVector(canvas, cx, cy, txtColor)
+            IconType.RETURN_ARROW -> {
+                if (actionEnterLabel.isNotEmpty()) {
+                    actionTextPaint.color = txtColor
+                    actionTextPaint.textSize = sp(15.5f)
+                    val fm = actionTextPaint.fontMetrics
+                    val base = cy - (fm.ascent + fm.descent) / 2f
+                    canvas.drawText(actionEnterLabel, cx, base, actionTextPaint)
+                } else {
+                    drawReturnVector(canvas, cx, cy, txtColor)
+                }
+            }
             IconType.SPACE_MIC -> drawSpaceMicVector(canvas, cx, cy, txtColor, subColor)
             IconType.LANG_SWITCH -> drawLangSwitchText(canvas, cx, cy, txtColor, subColor)
             IconType.NONE -> {
+                val primaryAlpha = if (swipePreviewSymbol.isNotEmpty() && dragUpProgress > 0.05f) {
+                    (255 * (1f - dragUpProgress * 0.65f)).toInt().coerceIn(70, 255)
+                } else 255
+
+                val isSingleLower = primaryText.length == 1 && primaryText[0] in 'a'..'z'
+
                 if (subText.isNotEmpty()) {
-                    subPaint.color = subColor
-                    subPaint.textSize = sp(10.5f)
-                    canvas.drawText(subText, cx, cardRect.top + dp(12.5f), subPaint)
+                    subPaint.color = if (glowFactor > 0.1f) accentBlue else subColor
+                    subPaint.textSize = sp(11.2f + dragUpProgress * 2.2f)
+                    canvas.drawText(subText, cx, cardRect.top + dp(13.2f), subPaint)
 
                     primaryPaint.color = txtColor
-                    primaryPaint.textSize = sp(20.5f)
+                    primaryPaint.alpha = primaryAlpha
+                    primaryPaint.textSize = if (isSingleLower) sp(23.5f) else sp(22.5f)
                     val fm = primaryPaint.fontMetrics
-                    val textBase = cy + dp(4.5f) - (fm.ascent + fm.descent) / 2f
+                    val yShift = if (isSingleLower) dp(3.8f) else dp(4.6f)
+                    val textBase = cy + yShift - (fm.ascent + fm.descent) / 2f
                     canvas.drawText(primaryText, cx, textBase, primaryPaint)
+                    primaryPaint.alpha = 255
                 } else if (primaryText == "。") {
                     iconStrokePaint.color = txtColor
-                    iconStrokePaint.strokeWidth = dp(1.75f)
-                    canvas.drawCircle(cx, cy + dp(4.5f), dp(2.8f), iconStrokePaint)
+                    iconStrokePaint.alpha = primaryAlpha
+                    iconStrokePaint.strokeWidth = dp(2.05f)
+                    canvas.drawCircle(cx, cy + dp(3.8f), dp(3.35f), iconStrokePaint)
+                    iconStrokePaint.alpha = 255
+                } else if (primaryText == ".") {
+                    fillPaint.color = txtColor
+                    fillPaint.alpha = primaryAlpha
+                    canvas.drawCircle(cx, cy + dp(4.2f), dp(2.35f), fillPaint)
+                    fillPaint.alpha = 255
+                } else if (primaryText == "," || primaryText == "，") {
+                    actionTextPaint.color = txtColor
+                    actionTextPaint.alpha = primaryAlpha
+                    actionTextPaint.textSize = sp(23.5f)
+                    val fm = actionTextPaint.fontMetrics
+                    val textBase = cy + dp(1.5f) - (fm.ascent + fm.descent) / 2f
+                    canvas.drawText(",", cx, textBase, actionTextPaint)
+                    actionTextPaint.alpha = 255
                 } else {
                     primaryPaint.color = txtColor
-                    primaryPaint.textSize = if (primaryText.length == 1) sp(18.5f) else sp(15.5f)
+                    primaryPaint.alpha = primaryAlpha
+                    primaryPaint.textSize = if (primaryText.length == 1) sp(20.5f) else sp(16.2f)
                     val fm = primaryPaint.fontMetrics
                     val textBase = cy - (fm.ascent + fm.descent) / 2f
                     canvas.drawText(primaryText, cx, textBase, primaryPaint)
+                    primaryPaint.alpha = 255
                 }
             }
         }
+
+        val activeSymbol = if (swipePreviewSymbol.isNotEmpty()) swipePreviewSymbol else subText
+        if (activeSymbol.isNotEmpty() && (dragUpProgress > 0.04f || burstProgress in 0f..0.99f)) {
+            drawSwipeUpFloatingEffect(canvas, cx, cardRect.top, activeSymbol)
+        }
     }
 
-    private fun drawShiftVector(canvas: Canvas, cx: Float, cy: Float, color: Int) {
-        iconStrokePaint.color = color
-        iconStrokePaint.strokeWidth = dp(1.9f)
-        val s = dp(8.5f)
+    private fun drawSwipeUpFloatingEffect(canvas: Canvas, cx: Float, keyTopY: Float, sym: String) {
+        val accentBlue = if (isDarkTheme) Color.parseColor("#3B82F6") else Color.parseColor("#2563EB")
+        val isBurst = burstProgress in 0f..0.99f
+
+        val liftPx: Float
+        val scale: Float
+        val alphaInt: Int
+
+        if (isBurst) {
+            val p = burstProgress.coerceIn(0f, 1f)
+            liftPx = dp(18f + p * 22f)
+            scale = 1.0f + 0.22f * sin(p * PI).toFloat()
+            val fade = if (p < 0.42f) 1f else (1f - (p - 0.42f) / 0.58f).coerceIn(0f, 1f)
+            alphaInt = (255 * fade).toInt()
+
+            val ringRadius = dp(16f + p * 18f)
+            floatHaloPaint.color = accentBlue
+            floatHaloPaint.alpha = (185 * (1f - p)).toInt().coerceIn(0, 255)
+            floatHaloPaint.strokeWidth = dp(2.4f * (1f - p * 0.65f))
+            canvas.drawCircle(cx, keyTopY - liftPx, ringRadius, floatHaloPaint)
+        } else {
+            val p = dragUpProgress.coerceIn(0f, 1f)
+            liftPx = dp(6f + p * 20f)
+            scale = 0.80f + p * 0.28f
+            alphaInt = (255 * (0.45f + p * 0.55f)).toInt().coerceIn(0, 255)
+        }
+
+        val centerY = keyTopY - liftPx
+        val halfW = dp(19.5f) * scale
+        val halfH = dp(20.5f) * scale
+        val cornerR = dp(13.0f) * scale
+
+        iconStrokePaint.color = accentBlue
+        iconStrokePaint.alpha = (alphaInt * 0.55f).toInt()
+        iconStrokePaint.strokeWidth = dp(1.8f)
+        val trailY = centerY + halfH + dp(4.5f)
+        val chevW = dp(4.5f)
+        canvas.drawLine(cx - chevW, trailY + dp(3f), cx, trailY, iconStrokePaint)
+        canvas.drawLine(cx, trailY, cx + chevW, trailY + dp(3f), iconStrokePaint)
+        iconStrokePaint.alpha = 255
+
+        floatRect.set(cx - halfW - dp(2f), centerY - halfH - dp(1f), cx + halfW + dp(2f), centerY + halfH + dp(3f))
+        floatBgPaint.color = accentBlue
+        floatBgPaint.alpha = (alphaInt * 0.22f).toInt()
+        canvas.drawRoundRect(floatRect, cornerR + dp(2f), cornerR + dp(2f), floatBgPaint)
+
+        floatRect.set(cx - halfW, centerY - halfH, cx + halfW, centerY + halfH)
+        floatBgPaint.color = accentBlue
+        floatBgPaint.alpha = alphaInt
+        canvas.drawRoundRect(floatRect, cornerR, cornerR, floatBgPaint)
+
+        floatTextPaint.color = Color.WHITE
+        floatTextPaint.alpha = alphaInt
+        floatTextPaint.textSize = sp(20.5f) * scale
+        val fm = floatTextPaint.fontMetrics
+        val base = centerY - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(sym, cx, base, floatTextPaint)
+    }
+
+    private fun drawShiftOrCapsVector(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        val isCaps = shiftMode == ShiftVisualMode.CAPS_LOCK
+        val isFilled = shiftMode != ShiftVisualMode.LOWER
+        val arrowCy = if (isCaps) cy - dp(2.2f) else cy
+        val s = dp(8.4f)
+
         iconPath.reset()
-        iconPath.moveTo(cx, cy - s)
-        iconPath.lineTo(cx - s, cy + dp(0.5f))
-        iconPath.lineTo(cx - s * 0.42f, cy + dp(0.5f))
-        iconPath.lineTo(cx - s * 0.42f, cy + s * 0.78f)
-        iconPath.lineTo(cx + s * 0.42f, cy + s * 0.78f)
-        iconPath.lineTo(cx + s * 0.42f, cy + dp(0.5f))
-        iconPath.lineTo(cx + s, cy + dp(0.5f))
+        iconPath.moveTo(cx, arrowCy - s)
+        iconPath.lineTo(cx - s, arrowCy + dp(0.4f))
+        iconPath.lineTo(cx - s * 0.42f, arrowCy + dp(0.4f))
+        iconPath.lineTo(cx - s * 0.42f, arrowCy + s * 0.72f)
+        iconPath.lineTo(cx + s * 0.42f, arrowCy + s * 0.72f)
+        iconPath.lineTo(cx + s * 0.42f, arrowCy + dp(0.4f))
+        iconPath.lineTo(cx + s, arrowCy + dp(0.4f))
         iconPath.close()
-        canvas.drawPath(iconPath, iconStrokePaint)
+
+        if (isFilled) {
+            iconFillPaint.color = color
+            canvas.drawPath(iconPath, iconFillPaint)
+        } else {
+            iconStrokePaint.color = color
+            iconStrokePaint.strokeWidth = dp(1.9f)
+            canvas.drawPath(iconPath, iconStrokePaint)
+        }
+
+        if (isCaps) {
+            val barHalfW = s * 0.56f
+            val barTop = arrowCy + s * 0.94f
+            val barBot = barTop + dp(2.5f)
+            floatRect.set(cx - barHalfW, barTop, cx + barHalfW, barBot)
+            iconFillPaint.color = color
+            canvas.drawRoundRect(floatRect, dp(1.25f), dp(1.25f), iconFillPaint)
+        }
     }
 
     private fun drawBackspaceVector(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         iconStrokePaint.color = color
-        iconStrokePaint.strokeWidth = dp(1.8f)
-        val hw = dp(10.5f)
-        val hh = dp(6.8f)
+        iconStrokePaint.strokeWidth = dp(1.85f)
+        val hw = dp(10.8f)
+        val hh = dp(7.0f)
         val tipX = cx - hw
         val shoulderX = cx - hw * 0.38f
         val rightX = cx + hw * 0.92f
@@ -203,19 +422,19 @@ class HyperOsKeyCapView(
         canvas.drawPath(iconPath, iconStrokePaint)
 
         val crossCx = cx + dp(2.0f)
-        val r = dp(2.9f)
+        val r = dp(3.0f)
         canvas.drawLine(crossCx - r, cy - r, crossCx + r, cy + r, iconStrokePaint)
         canvas.drawLine(crossCx + r, cy - r, crossCx - r, cy + r, iconStrokePaint)
     }
 
     private fun drawReturnVector(canvas: Canvas, cx: Float, cy: Float, color: Int) {
         iconStrokePaint.color = color
-        iconStrokePaint.strokeWidth = dp(1.9f)
-        val rightX = cx + dp(8.0f)
-        val leftX = cx - dp(7.5f)
-        val topY = cy - dp(4.5f)
+        iconStrokePaint.strokeWidth = dp(1.95f)
+        val rightX = cx + dp(8.2f)
+        val leftX = cx - dp(7.8f)
+        val topY = cy - dp(4.6f)
         val midY = cy + dp(2.2f)
-        val arrowR = dp(4.2f)
+        val arrowR = dp(4.3f)
 
         iconPath.reset()
         iconPath.moveTo(rightX, topY)
@@ -228,8 +447,12 @@ class HyperOsKeyCapView(
     }
 
     private fun drawSpaceMicVector(canvas: Canvas, cx: Float, cy: Float, trayColor: Int, micColor: Int) {
-        iconStrokePaint.color = if (isActiveHighlight) Color.parseColor("#3B82F6") else micColor
-        iconStrokePaint.strokeWidth = dp(1.5f)
+        iconStrokePaint.color = when {
+            isVoiceRecordingActive -> if (isDarkTheme) Color.parseColor("#60A5FA") else Color.parseColor("#2563EB")
+            isActiveHighlight -> Color.parseColor("#3B82F6")
+            else -> micColor
+        }
+        iconStrokePaint.strokeWidth = dp(1.6f)
         val micCy = cy - dp(3.5f)
         val capW = dp(2.5f)
         val capH = dp(4.2f)
@@ -259,11 +482,11 @@ class HyperOsKeyCapView(
         val subStr = if (isBilingualCnMode) "/英" else "/中"
 
         primaryPaint.color = mainColor
-        primaryPaint.textSize = sp(16.0f)
+        primaryPaint.textSize = sp(17.0f)
         primaryPaint.textAlign = Paint.Align.LEFT
 
         subPaint.color = mutedColor
-        subPaint.textSize = sp(11.0f)
+        subPaint.textSize = sp(11.5f)
         subPaint.textAlign = Paint.Align.LEFT
 
         val wMain = primaryPaint.measureText(mainStr)
@@ -284,23 +507,45 @@ class HyperOsKeyCapView(
             MotionEvent.ACTION_DOWN -> {
                 isPressedDown = true
                 holdConsumed = false
-                downX = event.rawX
-                downY = event.rawY
+                dragUpProgress = 0f
+                downX = event.x
+                downY = event.y
                 invalidate()
+                // Fire tactile vibration feedback immediately on finger contact (zero lag!)
+                onPressFeedback?.invoke()
                 if (onSwipeUpOrHold != null) {
-                    mainHandler.postDelayed(longPressRunnable, 310L)
+                    mainHandler.postDelayed(longPressRunnable, 330L)
                 }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val dy = event.rawY - downY
-                val dx = event.rawX - downX
-                if (!holdConsumed && onSwipeUpOrHold != null && dy < -dp(18f) && abs(dy) > abs(dx)) {
-                    holdConsumed = true
+                val dy = event.y - downY
+                val dx = event.x - downX
+                if (!holdConsumed && onSwipeUpOrHold != null && swipePreviewSymbol.isNotEmpty()) {
+                    if (dy < -dp(3.5f) && abs(dy) > abs(dx) * 0.90f) {
+                        dragUpProgress = ((-dy - dp(3.5f)) / dp(17.5f)).coerceIn(0f, 1f)
+                        invalidate()
+                    } else if (dragUpProgress > 0f) {
+                        dragUpProgress = 0f
+                        invalidate()
+                    }
+                    if (dy < -dp(19f) && abs(dy) > abs(dx) * 1.05f) {
+                        holdConsumed = true
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        isPressedDown = false
+                        dragUpProgress = 0f
+                        startSwipeUpBurstEffect()
+                        onSwipeUpOrHold?.invoke()
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Multi-thumb rollover: if a second pointer touches this key directly, flush current tap immediately
+                if (!holdConsumed && isPressedDown) {
                     mainHandler.removeCallbacks(longPressRunnable)
-                    isPressedDown = false
-                    invalidate()
-                    onSwipeUpOrHold?.invoke()
+                    dragUpProgress = 0f
+                    onTap?.invoke()
                 }
                 return true
             }
@@ -308,15 +553,22 @@ class HyperOsKeyCapView(
                 mainHandler.removeCallbacks(longPressRunnable)
                 val wasPressed = isPressedDown
                 isPressedDown = false
+                dragUpProgress = 0f
                 invalidate()
                 if (!holdConsumed && wasPressed) {
-                    onTap?.invoke()
+                    // Forgiving fast-typing slop (up to 26dp outside key edges still registers cleanly!)
+                    val slop = dp(26f)
+                    val insideExtended = event.x in -slop..(width + slop) && event.y in -slop..(height + slop)
+                    if (insideExtended) {
+                        onTap?.invoke()
+                    }
                 }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(longPressRunnable)
                 isPressedDown = false
+                dragUpProgress = 0f
                 invalidate()
                 return true
             }

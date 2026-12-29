@@ -60,6 +60,7 @@ class ClipboardHistoryManager(private val context: Context) {
             if (txt.isEmpty() || txt.length > 4000) return
 
             val now = System.currentTimeMillis()
+            // Suppress HyperOS duplicated callback
             if (txt == lastClipText && (now - lastClipTimeMs) < 400L) return
             lastClipText = txt
             lastClipTimeMs = now
@@ -69,6 +70,7 @@ class ClipboardHistoryManager(private val context: Context) {
             items.removeAll { it.text == txt }
             items.add(0, ClipItem(txt, pinned = wasPinned, timestamp = now))
 
+            // Keep pinned items + up to 25 unpinned recent items
             while (items.count { !it.pinned } > 25) {
                 val lastUnpinnedIdx = items.indexOfLast { !it.pinned }
                 if (lastUnpinnedIdx >= 0) items.removeAt(lastUnpinnedIdx) else break
