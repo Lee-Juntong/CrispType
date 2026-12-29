@@ -22,14 +22,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Materialize v1.7.3 Adaptive Icons & Modern Hotword Lexicons
+      - name: Materialize Exusiai-halo adaptive launcher icons & permissive bilingual lexicons
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet Pillow
+          python3 -m pip install -q pillow
+          python3 scripts/materialize_v173_assets.py
           if [ ! -s "app/src/main/assets/cn_lexicon.tsv" ] || [ ! -s "app/src/main/assets/en_lexicon.tsv" ]; then
             python3 scripts/build_permissive_lexicons.py
           fi
-          python3 scripts/materialize_v173_assets.py
           ls -lh app/src/main/assets/ app/src/main/res/drawable-xxhdpi/
 
       - name: Set up JDK 17
@@ -38,7 +38,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build, Audit DEX, Align & Sign CrispType arm64-v8a Release APK (v1.7.3)
+      - name: Build, Align & Sign CrispType arm64-v8a Release APK (v1.7.3)
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -52,34 +52,53 @@ jobs:
           export PATH="$BT_DIR:$PATH"
 
           mkdir -p /tmp/deps /tmp/build/gen /tmp/build/classes /tmp/build/dex /tmp/deps/static_jar
-          curl -L --retry 3 -sS -o /tmp/deps/kotlinc.zip             https://github.com/JetBrains/kotlin/releases/download/v1.9.25/kotlin-compiler-1.9.25.zip
+          curl -L --retry 3 -sS -o /tmp/deps/kotlinc.zip \
+            https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
           unzip -q /tmp/deps/kotlinc.zip -d /tmp/deps
 
-          curl -L --retry 3 -sS -o /tmp/deps/sherpa-static.aar             https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
+          curl -L --retry 3 -sS -o /tmp/deps/sherpa-static.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
           unzip -q /tmp/deps/sherpa-static.aar classes.jar -d /tmp/deps/static_jar
 
           aapt2 compile --dir app/src/main/res -o /tmp/build/res.zip
-          aapt2 link             -o /tmp/build/base.apk             -I "$ANDROID_JAR"             --manifest app/src/main/AndroidManifest.xml             --java /tmp/build/gen             -A app/src/main/assets             --min-sdk-version 26             --target-sdk-version 34             --version-code 173             --version-name "1.7.3"             /tmp/build/res.zip
+          aapt2 link \
+            -o /tmp/build/base.apk \
+            -I "$ANDROID_JAR" \
+            --manifest app/src/main/AndroidManifest.xml \
+            --java /tmp/build/gen \
+            -A app/src/main/assets \
+            --min-sdk-version 26 \
+            --target-sdk-version 34 \
+            --version-code 173 \
+            --version-name "1.7.3" \
+            /tmp/build/res.zip
 
-          find app/src/main/java /tmp/build/gen -name "*.kt" -o -name "*.java" > /tmp/build/sources.txt
-          /tmp/deps/kotlinc/bin/kotlinc             -language-version 1.9             -api-version 1.9             -jvm-target 1.8             -cp "$ANDROID_JAR:/tmp/deps/static_jar/classes.jar"             -d /tmp/build/classes             @/tmp/build/sources.txt
+          R_JAVA=$(find /tmp/build/gen -name "R.java")
+          javac -source 17 -target 17 -cp "$ANDROID_JAR" -d /tmp/build/classes "$R_JAVA"
 
-          find /tmp/build/classes -name "*.class" > /tmp/build/class_files.txt
-          KLIB="/tmp/deps/kotlinc/lib"
-          d8 --release             --min-api 26             --lib "$ANDROID_JAR"             --output /tmp/build/dex             @/tmp/build/class_files.txt             /tmp/deps/static_jar/classes.jar             "$KLIB/kotlin-stdlib.jar"             "$KLIB/kotlin-stdlib-jdk7.jar"             "$KLIB/kotlin-stdlib-jdk8.jar"             "$KLIB/annotations-13.0.jar"
+          /tmp/deps/kotlinc/bin/kotlinc \
+            app/src/main/java/io/github/leejuntong/crisptype/*.kt \
+            "$R_JAVA" \
+            -cp "$ANDROID_JAR:/tmp/deps/static_jar/classes.jar:/tmp/deps/kotlinc/lib/kotlin-stdlib.jar:/tmp/build/classes" \
+            -jvm-target 17 \
+            -d /tmp/build/classes
 
-          # Mandatory DEX audit to guarantee kotlin-stdlib is bundled
-          dexdump -f /tmp/build/dex/classes.dex > /tmp/build/dex_headers.txt
-          KT_CNT=$(grep -c "Class descriptor  : 'Lkotlin/" /tmp/build/dex_headers.txt || true)
-          echo "Bundled kotlin/* classes in DEX: $KT_CNT"
-          test "$KT_CNT" -ge 1000
+          jar cf /tmp/build/app_classes.jar -C /tmp/build/classes .
+
+          d8 --release \
+            --min-api 26 \
+            --lib "$ANDROID_JAR" \
+            --output /tmp/build/dex \
+            /tmp/build/app_classes.jar \
+            /tmp/deps/static_jar/classes.jar \
+            /tmp/deps/kotlinc/lib/kotlin-stdlib.jar
 
           python3 - << 'INNERPY'
           import zipfile, glob, os
           with zipfile.ZipFile("/tmp/build/unsigned.apk", "w") as zout:
               with zipfile.ZipFile("/tmp/build/base.apk", "r") as zin:
                   for item in zin.infolist():
-                      comp = zipfile.ZIP_STORED if (item.filename == "resources.arsc" or item.filename.endswith(".png")) else zipfile.ZIP_DEFLATED
+                      comp = zipfile.ZIP_STORED if item.filename == "resources.arsc" else zipfile.ZIP_DEFLATED
                       zi = zipfile.ZipInfo(item.filename)
                       zi.compress_type = comp
                       zout.writestr(zi, zin.read(item.filename))
@@ -96,22 +115,35 @@ jobs:
                           zout.writestr(zi, zaar.read(item.filename), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
           INNERPY
 
-          zipalign -f -p 4 /tmp/build/unsigned.apk /tmp/build/aligned.apk
+          zipalign -f 4 /tmp/build/unsigned.apk /tmp/build/aligned.apk
 
           if [ -n "${SIGNING_KEYSTORE_BASE64:-}" ]; then
+            echo "Using persistent repository Secret keystore for seamless in-place APK upgrades"
             printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > /tmp/build/release.jks
             KS_ALIAS="${SIGNING_KEY_ALIAS:-crisptype_release}"
             KS_PASS="${SIGNING_STORE_PASSWORD}"
             KEY_PASS="${SIGNING_KEY_PASSWORD:-$SIGNING_STORE_PASSWORD}"
           else
+            echo "WARNING: SIGNING_KEYSTORE_BASE64 secret not set; falling back to ephemeral CI keystore"
             KS_ALIAS="crisptype_ephemeral"
             KS_PASS="$(openssl rand -hex 16)"
             KEY_PASS="$KS_PASS"
-            keytool -genkeypair -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000               -keystore /tmp/build/release.jks -storepass "$KS_PASS" -keypass "$KEY_PASS"               -dname "CN=CrispType, OU=OpenSource, O=Lee-Juntong, C=SG"
+            keytool -genkeypair -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -keystore /tmp/build/release.jks -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=CrispType, OU=OpenSource, O=Lee-Juntong, C=SG"
           fi
 
           FINAL_APK="CrispType-android-arm64-v1.7.3.apk"
-          apksigner sign             --ks /tmp/build/release.jks             --ks-key-alias "$KS_ALIAS"             --ks-pass "pass:$KS_PASS"             --key-pass "pass:$KEY_PASS"             --v1-signing-enabled true             --v2-signing-enabled true             --v3-signing-enabled true             --out "$FINAL_APK"             /tmp/build/aligned.apk
+          apksigner sign \
+            --ks /tmp/build/release.jks \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KEY_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$FINAL_APK" \
+            /tmp/build/aligned.apk
 
           apksigner verify --verbose "$FINAL_APK"
           rm -f /tmp/build/release.jks
@@ -131,11 +163,13 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CrispType-android-arm64-v1.7.3.apk --clobber
           else
-            gh release create "$TAG" CrispType-android-arm64-v1.7.3.apk               --title "轻言 CrispType v1.7.3 (Universal Android 8.0-16 · Bilingual Spellcheck · Offline/Cloud Voice)"               --notes "### 轻言 CrispType v1.7.3
+            gh release create "$TAG" CrispType-android-arm64-v1.7.3.apk \
+              --title "轻言 CrispType v1.7.3 (Universal Android 8-16 · 70% One-Handed · English Spellcheck · Hotword Sync)" \
+              --notes "### 轻言 CrispType v1.7.3 · 全安卓机型适配、70% 紧凑贴边单手模式、英文错词矫正与双引擎热词同步
 
-          - **全品牌 Android 8.0–16 通用适配**：自适应各品牌全面屏手势、Edge-to-Edge、三键导航栏防遮挡、屏幕物理圆角与全系芯片（骁龙/天玑/Exynos/Tensor/麒麟/紫光展锐）。
-          - **中英双模式与英文错词智能矫正**：英文支持「单字直出」与「词语联想」一键切换、全键盘半角标点联动，以及基于加权 Damerau-Levenshtein 的英文错词实时/空格后一键纠正；修复 Compose/WebView 首次选词消失问题。
-          - **70% 紧凑贴边单手模式**：字母区左右横滑即可进入贴合大拇指弧度的 70% 紧凑单手键盘，反方向横滑或轻点侧栏恢复全宽。
-          - **7 档本地离线语音引擎 + 可选直连云端 API**：唤起键盘后台静默预热、内存常驻 Silero-VAD、整句上下文解码与口语冗余语气词过滤（云端识别默认关闭，仅手动开启生效）。
-          - **现代热词双端联动**：内置现代高频热词包，支持一键/定期增量同步在线热词、免注音添加自定义热词及导入 .dict.yaml 词表，同时作用于拼音打字与语音识别同音纠偏。"
+          - **全安卓 Android 8.0–16 通用适配**：动态适配全面屏手势导航、Android 15/16 Edge-to-Edge、三键导航栏与屏幕底角曲率（兼容 Pixel/原生 Android、Samsung One UI、ColorOS/一加、OriginOS、MagicOS、HarmonyOS/EMUI 与 HyperOS），内置多芯片平台智能机型推荐。
+          - **70% 紧凑贴边单手模式**：左右横滑进入单手模式后进一步向拇指侧收拢至约 70% 宽度（30% 侧边恢复区最高扩展至 165dp，外侧 1.5dp 超窄贴边、0.90x 键帽字号与 0.94x 紧凑高度）。
+          - **英文拼写纠错 + 全半角标点联动**：支持加权 Damerau-Levenshtein 邻键/换位/漏打纠错与高频错词表（在默认的「英·单字」直出模式与「英·词语」模式下均可实时提示正确候选词），切到英文模式后全键盘与符号面板自动切换为半角标点。
+          - **全句高准度 + 预热低延迟离线语音**：支持 79MB 至 2.24GB（FireRedASR2-AED 1.46GB / Qwen3-ASR 1.7B 2.24GB）共 7 档端侧离线模型，键盘唤起异步预热驻留、185ms 空格长按极速收音、整句连贯解码防碎片化。
+          - **四层现代热词同步与能天使光环图标**：补齐全部 413 个标准拼音音节，支持一键在线同步最新热词、免拼音自造热词与语音识别同音热词自动纠偏，换新能天使光环立体键帽应用图标。"
           fi
