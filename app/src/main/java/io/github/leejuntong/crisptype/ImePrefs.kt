@@ -433,10 +433,23 @@ class ImePrefs(private val context: Context) {
         else -> 1.00f
     }
 
-    fun resolveKeyboardHeightDp(): Float = when (fontSizeTier) {
-        0 -> 228f
-        2 -> 258f
-        else -> 244f
+    /** 0 = 紧凑 90%, 1 = 偏低 95%, 2 = 标准 100% (默认), 3 = 舒展 107%, 4 = 加高 115% */
+    var keyboardHeightTier: Int
+        get() = prefs.getInt("keyboard_height_tier_v2", 2).coerceIn(0, 4)
+        set(v) = prefs.edit().putInt("keyboard_height_tier_v2", v.coerceIn(0, 4)).apply()
+
+    var showNumberRow: Boolean
+        get() = prefs.getBoolean("show_number_row_v2", false)
+        set(v) = prefs.edit().putBoolean("show_number_row_v2", v).apply()
+
+    fun resolveKeyboardHeightDp(): Float {
+        val base = when (fontSizeTier) {
+            0 -> 228f
+            2 -> 258f
+            else -> 244f
+        }
+        val numRowExtra = if (showNumberRow) 32f else 0f
+        return (base + numRowExtra) * KeyboardMetricsController.resolveHeightScale(keyboardHeightTier)
     }
 
     fun resolveTopBarHeightDp(): Float = when (fontSizeTier) {
@@ -470,6 +483,10 @@ class ImePrefs(private val context: Context) {
         get() = prefs.getBoolean("double_space_period", true)
         set(v) = prefs.edit().putBoolean("double_space_period", v).apply()
 
+    var smartHalfWidthPeriod: Boolean
+        get() = prefs.getBoolean("smart_half_width_period", true)
+        set(v) = prefs.edit().putBoolean("smart_half_width_period", v).apply()
+
     var fuzzyPinyin: Boolean
         get() = prefs.getBoolean("fuzzy_pinyin", true)
         set(v) = prefs.edit().putBoolean("fuzzy_pinyin", v).apply()
@@ -496,11 +513,60 @@ class ImePrefs(private val context: Context) {
 
     var hapticFeedback: Boolean
         get() = prefs.getBoolean("haptic_feedback", true)
-        set(v) = prefs.edit().putBoolean("haptic_feedback", v).apply()
+        set(v) {
+            val ed = prefs.edit().putBoolean("haptic_feedback", v)
+            if (!v) ed.putInt("haptic_tier_v2", 0)
+            else if (prefs.getInt("haptic_tier_v2", 2) == 0) ed.putInt("haptic_tier_v2", 2)
+            ed.apply()
+        }
+
+    /** 0 = 关闭, 1 = 轻柔, 2 = 清脆标准 (默认), 3 = 强劲 */
+    var hapticTier: Int
+        get() {
+            if (!prefs.contains("haptic_tier_v2")) {
+                return if (prefs.getBoolean("haptic_feedback", true)) 2 else 0
+            }
+            return prefs.getInt("haptic_tier_v2", 2).coerceIn(0, 3)
+        }
+        set(v) {
+            val clamped = v.coerceIn(0, 3)
+            prefs.edit()
+                .putInt("haptic_tier_v2", clamped)
+                .putBoolean("haptic_feedback", clamped > 0)
+                .apply()
+        }
 
     var hapticStrengthMs: Int
         get() = prefs.getInt("haptic_ms", 8)
         set(v) = prefs.edit().putInt("haptic_ms", v.coerceIn(3, 30)).apply()
+
+    var shuangpinSchemaId: String
+        get() = prefs.getString("shuangpin_schema_v2", "quanpin") ?: "quanpin"
+        set(v) = prefs.edit().putString("shuangpin_schema_v2", v.trim()).apply()
+
+    var showShuangpinExpandedPreedit: Boolean
+        get() = prefs.getBoolean("shuangpin_expand_preedit_v2", true)
+        set(v) = prefs.edit().putBoolean("shuangpin_expand_preedit_v2", v).apply()
+
+    var mixedCnEnSingleBuffer: Boolean
+        get() = prefs.getBoolean("mixed_cn_en_single_buffer_v2", true)
+        set(v) = prefs.edit().putBoolean("mixed_cn_en_single_buffer_v2", v).apply()
+
+    var dynamicMacrosEnabled: Boolean
+        get() = prefs.getBoolean("dynamic_macros_v2", true)
+        set(v) = prefs.edit().putBoolean("dynamic_macros_v2", v).apply()
+
+    var smartAlternatingQuotes: Boolean
+        get() = prefs.getBoolean("smart_alternating_quotes_v2", true)
+        set(v) = prefs.edit().putBoolean("smart_alternating_quotes_v2", v).apply()
+
+    var autoIncognitoAndAppLang: Boolean
+        get() = prefs.getBoolean("auto_incognito_app_lang_v2", true)
+        set(v) = prefs.edit().putBoolean("auto_incognito_app_lang_v2", v).apply()
+
+    var inlineAutofillEnabled: Boolean
+        get() = prefs.getBoolean("inline_autofill_v2", true)
+        set(v) = prefs.edit().putBoolean("inline_autofill_v2", v).apply()
 
     var hyperOsBottomInsetFix: Boolean
         get() = prefs.getBoolean("hyperos_bottom_inset_fix", true)
