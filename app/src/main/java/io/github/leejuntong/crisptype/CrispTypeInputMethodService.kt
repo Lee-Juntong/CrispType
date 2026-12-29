@@ -22,6 +22,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.text.InputType
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -31,8 +32,11 @@ import android.view.ViewGroup
 import android.view.RoundedCorner
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -74,13 +78,18 @@ class CrispTypeInputMethodService : InputMethodService() {
     private enum class InputLang { BILINGUAL_CN_EN, PURE_EN }
     private enum class ShiftState { LOWER, SHIFT_ONCE, CAPS_LOCK }
 
-    private data class PooledChipSlot(val view: TextView, var action: (() -> Unit)? = null)
+    private data class PooledChipSlot(
+        val view: TextView,
+        var action: (() -> Unit)? = null,
+        var longPressAction: ((View) -> Boolean)? = null
+    )
 
     private lateinit var prefs: ImePrefs
     private lateinit var lexicon: BilingualLexiconEngine
     private lateinit var voiceEngine: SherpaVoiceEngine
     private lateinit var clipboardMgr: ClipboardHistoryManager
     private lateinit var phraseMgr: QuickPhraseManager
+    private lateinit var candOverrides: CandidateOverrideStore
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hapticExecutor = Executors.newSingleThreadExecutor()
 
@@ -89,6 +98,10 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var cachedClickEffect: VibrationEffect? = null
 
     private var voiceInlineBanner: TextView? = null
+    private var inlineAutofillScroll: HorizontalScrollView? = null
+    private var inlineAutofillStrip: LinearLayout? = null
+    private var hasActiveInlineAutofill: Boolean = false
+    private var otpQuickChipView: TextView? = null
     private var toolbarContainer: LinearLayout? = null
     private var enModeTogglePill: TextView? = null
     private var predToolboxBtn: ToolbarIconView? = null
@@ -117,6 +130,10 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var isDarkTheme: Boolean = false
     private var lastBuiltChinDp: Float = -1f
     private var lastBuiltFontTier: Int = -1
+    private var lastBuiltHeightTier: Int = -1
+    private var lastBuiltShowNumRow: Boolean = false
+    private var lastBuiltUsesSemiKey: Boolean = false
+    private var isSessionIncognito: Boolean = false
     private var isSpaceHoldDictating: Boolean = false
     private var isCursorSelectActive: Boolean = false
     private var activeSymbolCategoryIdx: Int = 0
@@ -135,6 +152,12 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var showPredictionsActive: Boolean = false
     private var lastCommittedWord: String? = null
     private var lastSpaceCommitUptimeMs: Long = 0L
+    private var lastAutoSmartDotUptimeMs: Long = 0L
+    private var lastDismissedSmartDotUptimeMs: Long = 0L
+    private var lastAutoSmartCommaUptimeMs: Long = 0L
+    private var lastShiftTapUptimeMs: Long = 0L
+    private var activeDirectEnToken: String? = null
+    private var dismissedDirectEnToken: String? = null
 
     private val sessionConsumedSyllables = ArrayList<String>(8)
     private val sessionChosenPieces = ArrayList<String>(8)
@@ -304,7 +327,26 @@ class CrispTypeInputMethodService : InputMethodService() {
         voiceEngine.prewarmAsync(prefs)
         clipboardMgr = ClipboardHistoryManager(this)
         phraseMgr = QuickPhraseManager(this)
+        candOverrides = CandidateOverrideStore(this)
+        LinearMotorHaptics.init(this)
     }
+
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        if (!::prefs.isInitialized || !prefs.inlineAutofillEnabled) return null
+        return InlineAutofillController.createInlineSuggestionsRequest(this, isDarkTheme)
+    }
+
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        if (!::prefs.isInitialized || !prefs.inlineAutofillEnabled) return false
+        val strip = inlineAutofillStrip ?: return false
+        return InlineAutofillController.handleResponse(this, response, strip) { visible ->
+            hasActiveInlineAutofill = visible
+            refreshCandidates(updateEditorComposing = false)
+        }
+    }
+
+    private fun canLearnInCurrentSession(): Boolean =
+        prefs.userLearning && !isSessionIncognito
 
     private fun initHapticsCache() {
         runCatching {
@@ -371,6 +413,9 @@ class CrispTypeInputMethodService : InputMethodService() {
         activeEditorPackage = newPkg
         activeEditorFieldId = newFieldId
 
+        if (!restarting) {
+            shiftState = ShiftState.LOWER
+        }
         if (sameFieldRestart && composingBuffer.isNotEmpty()) {
             // Check whether host app (e.g. Send/Clear button) wiped the text externally; if our preedit is still present, keep composing intact!
             val snapshot = runCatching { currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() }.getOrNull()
@@ -383,12 +428,30 @@ class CrispTypeInputMethodService : InputMethodService() {
             currentPredictions = emptyList()
             isVoiceStreamingComposing = false
             voiceAutoPrefixSpace = ""
-            if (shiftState == ShiftState.SHIFT_ONCE) {
-                shiftState = ShiftState.LOWER
-            }
+            shiftState = ShiftState.LOWER
         }
+        lastAutoSmartDotUptimeMs = 0L
+        lastDismissedSmartDotUptimeMs = 0L
+        lastAutoSmartCommaUptimeMs = 0L
+        activeDirectEnToken = null
+        dismissedDirectEnToken = null
         isCursorSelectActive = false
         LocalInputStats.resetTypingBoundary()
+
+        val editorPolicy = if (prefs.autoIncognitoAndAppLang) {
+            SmartQuoteAndContextHelper.evaluateEditorInfo(info)
+        } else {
+            SmartQuoteAndContextHelper.EditorSessionPolicy(isIncognitoNoLearning = false, preferInitialEnglishMode = false)
+        }
+        isSessionIncognito = editorPolicy.isIncognitoNoLearning
+        if (!sameFieldRestart) {
+            inlineAutofillStrip?.let { strip ->
+                InlineAutofillController.clearStrip(strip) { hasActiveInlineAutofill = false }
+            }
+            if (prefs.autoIncognitoAndAppLang && editorPolicy.preferInitialEnglishMode) {
+                inputLang = InputLang.PURE_EN
+            }
+        }
 
         val inputClass = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         val targetMode = when (inputClass) {
@@ -396,7 +459,12 @@ class CrispTypeInputMethodService : InputMethodService() {
             else -> PanelMode.ALPHA_26
         }
 
-        val metricsChanged = (lastBuiltChinDp != prefs.resolveBottomChinDp()) || (lastBuiltFontTier != prefs.fontSizeTier)
+        val curUsesSemi = ShuangpinSchema.fromId(prefs.shuangpinSchemaId).usesSemicolonKey
+        val metricsChanged = (lastBuiltChinDp != prefs.resolveBottomChinDp()) ||
+            (lastBuiltFontTier != prefs.fontSizeTier) ||
+            (lastBuiltHeightTier != prefs.keyboardHeightTier) ||
+            (lastBuiltShowNumRow != prefs.showNumberRow) ||
+            (lastBuiltUsesSemiKey != curUsesSemi)
         if (oldDark != isDarkTheme || bodyFrame == null || metricsChanged) {
             panelMode = targetMode
             rebuildAllViews()
@@ -426,8 +494,28 @@ class CrispTypeInputMethodService : InputMethodService() {
         showPredictionsActive = false
         isSpaceHoldDictating = false
         isCursorSelectActive = false
+        lastAutoSmartDotUptimeMs = 0L
+        lastDismissedSmartDotUptimeMs = 0L
+        if (::candOverrides.isInitialized) candOverrides.dismissPopup()
+        inlineAutofillStrip?.let { InlineAutofillController.clearStrip(it) { hasActiveInlineAutofill = false } }
+        resetShiftAndCapsLock()
         LocalInputStats.resetTypingBoundary()
         super.onFinishInputView(finishingInput)
+    }
+
+    override fun onWindowHidden() {
+        lastAutoSmartDotUptimeMs = 0L
+        lastDismissedSmartDotUptimeMs = 0L
+        if (::candOverrides.isInitialized) candOverrides.dismissPopup()
+        resetShiftAndCapsLock()
+        super.onWindowHidden()
+    }
+
+    private fun resetShiftAndCapsLock() {
+        if (shiftState != ShiftState.LOWER) {
+            shiftState = ShiftState.LOWER
+            updateQwertyKeyFacesInPlace()
+        }
     }
 
     /**
@@ -510,18 +598,19 @@ class CrispTypeInputMethodService : InputMethodService() {
      * Zero-blocking async haptic tick: dispatches pre-cached VibrationEffect on a background thread
      * so rapid typing on the UI thread experiences 0.0ms Binder IPC latency!
      */
-    private fun vibrateTick(strong: Boolean = false) {
-        if (!prefs.hapticFeedback) return
-        val vib = cachedVibrator ?: return
-        val eff = if (strong) cachedClickEffect else cachedTickEffect
-        if (eff != null) {
-            hapticExecutor.execute {
-                try {
-                    vib.vibrate(eff)
-                } catch (_: Throwable) {
-                }
-            }
+    private fun vibrateTick(
+        strong: Boolean = false,
+        kindOverride: LinearMotorHaptics.HapticKind? = null,
+        sourceView: View? = null
+    ) {
+        val tier = prefs.hapticTier
+        if (tier <= LinearMotorHaptics.TIER_OFF) return
+        val kind = kindOverride ?: if (strong) {
+            LinearMotorHaptics.HapticKind.ACTION_STRONG
+        } else {
+            LinearMotorHaptics.HapticKind.KEY_TAP
         }
+        LinearMotorHaptics.perform(this, sourceView ?: bodyFrame, kind, tier)
     }
 
     private fun handleOneHandedSwipe(swipedLeft: Boolean) {
@@ -643,6 +732,9 @@ class CrispTypeInputMethodService : InputMethodService() {
     private fun buildRootKeyboardView(): View {
         lastBuiltChinDp = prefs.resolveBottomChinDp()
         lastBuiltFontTier = prefs.fontSizeTier
+        lastBuiltHeightTier = prefs.keyboardHeightTier
+        lastBuiltShowNumRow = prefs.showNumberRow
+        lastBuiltUsesSemiKey = ShuangpinSchema.fromId(prefs.shuangpinSchemaId).usesSemicolonKey
         syncImmersiveNavigationBar()
         val screenWidthDp = resources.configuration.screenWidthDp
         val ohMode = prefs.oneHandedMode
@@ -753,7 +845,11 @@ class CrispTypeInputMethodService : InputMethodService() {
             isDarkTheme = isDarkTheme
         ) {
             vibrateTick()
+            commitFirstCandidateIfComposing()
             showPredictionsActive = false
+            dismissedDirectEnToken = activeDirectEnToken
+            panelMode = if (panelMode == PanelMode.TOOLBOX) PanelMode.ALPHA_26 else PanelMode.TOOLBOX
+            renderActivePanel()
             refreshCandidates(updateEditorComposing = false)
         }.apply {
             visibility = View.GONE
@@ -770,6 +866,37 @@ class CrispTypeInputMethodService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         topBar.addView(voiceInlineBanner)
+
+        // Android 11+ Native Inline Autofill Strip (Bitwarden / 1Password / Passkeys / System OTP)
+        val afStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        inlineAutofillStrip = afStrip
+        inlineAutofillScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            addView(afStrip)
+        }
+        topBar.addView(inlineAutofillScroll)
+
+        // Smart 3-Minute OTP Verification Code 1-Tap Quick-Fill Chip
+        otpQuickChipView = TextView(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(bgAccent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(13.5f))
+            typeface = Typeface.DEFAULT_BOLD
+            background = roundedBg(bgAccentSoft, 14f)
+            setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(4f)
+                marginEnd = dp(4f)
+            }
+        }
+        topBar.addView(otpQuickChipView)
 
         // Pre-allocated 16-chip candidate pool (ZERO View allocations per keystroke!)
         candidateScrollView = HorizontalScrollView(this).apply {
@@ -794,8 +921,11 @@ class CrispTypeInputMethodService : InputMethodService() {
             }
             val slot = PooledChipSlot(tv)
             tv.setOnClickListener {
-                vibrateTick()
+                vibrateTick(sourceView = it)
                 slot.action?.invoke()
+            }
+            tv.setOnLongClickListener { v ->
+                slot.longPressAction?.invoke(v) ?: false
             }
             candidateChipPool.add(slot)
             strip.addView(tv)
@@ -812,6 +942,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         ) {
             vibrateTick()
             showPredictionsActive = false
+            dismissedDirectEnToken = activeDirectEnToken
             refreshCandidates(updateEditorComposing = false)
         }.apply {
             visibility = View.GONE
@@ -926,6 +1057,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             ) {
                 vibrateTick()
                 commitFirstCandidateIfComposing()
+                resetShiftAndCapsLock()
                 requestHideSelf(0)
             }.apply {
                 alpha = 0.72f
@@ -1005,6 +1137,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         if (prefs.resolveBottomChinDp() < 16f) {
             addVectorBtn(ToolbarIconView.Icon.HIDE_KEYBOARD, false, "收起键盘") {
                 commitFirstCandidateIfComposing()
+                resetShiftAndCapsLock()
                 requestHideSelf(0)
             }
         }
@@ -1208,11 +1341,37 @@ class CrispTypeInputMethodService : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            weightSum = 4f
+            weightSum = if (prefs.showNumberRow) 4.86f else 4f
+        }
+
+        if (prefs.showNumberRow) {
+            rows.addView(
+                SmartQuoteAndContextHelper.buildDedicatedNumberRow(this, sideMarginDp = 1f) { digit ->
+                    HyperOsKeyCapView(
+                        context = this,
+                        primaryText = digit,
+                        fontScale = effectiveKeyFontScale() * 0.94f,
+                        isFuncKey = false,
+                        isDarkTheme = isDarkTheme,
+                        onPressFeedback = { vibrateTick() },
+                        onTap = { onNumberOrMathDigitTapped(digit) }
+                    ).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    }
+                }
+            )
         }
 
         rows.addView(buildDualLabelAlphaRow(ROW1_KEYS, sideMarginDp = 1f))
-        rows.addView(buildDualLabelAlphaRow(ROW2_KEYS, sideMarginDp = 16f))
+        val usesSemiKey = ShuangpinSchema.fromId(prefs.shuangpinSchemaId).usesSemicolonKey
+        if (usesSemiKey) {
+            val row2WithSemi = buildDualLabelAlphaRow(ROW2_KEYS, sideMarginDp = 1f)
+            row2WithSemi.addView(makeShuangpinSemicolonKey(weight = 1f))
+            rows.addView(row2WithSemi)
+        } else {
+            val row2MarginDp = if (prefs.oneHandedMode != 0) 8.5f else 16f
+            rows.addView(buildDualLabelAlphaRow(ROW2_KEYS, sideMarginDp = row2MarginDp))
+        }
 
         val row3 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1239,11 +1398,13 @@ class CrispTypeInputMethodService : InputMethodService() {
             isDarkTheme = isDarkTheme,
             onPressFeedback = { vibrateTick(strong = shiftState == ShiftState.SHIFT_ONCE) },
             onTap = {
+                val now = SystemClock.uptimeMillis()
                 shiftState = when (shiftState) {
                     ShiftState.LOWER -> ShiftState.SHIFT_ONCE
-                    ShiftState.SHIFT_ONCE -> ShiftState.CAPS_LOCK
+                    ShiftState.SHIFT_ONCE -> if (now - lastShiftTapUptimeMs <= 360L) ShiftState.CAPS_LOCK else ShiftState.LOWER
                     ShiftState.CAPS_LOCK -> ShiftState.LOWER
                 }
+                lastShiftTapUptimeMs = now
                 updateQwertyKeyFacesInPlace()
             },
             onSwipeUpOrHold = {
@@ -1281,7 +1442,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             fontScale = fScale,
             isFuncKey = true,
             isDarkTheme = isDarkTheme,
-            bottomLeftRadiusDp = if (prefs.resolveBottomChinDp() > 10f) 11.5f else 28.5f,
+            bottomLeftRadiusDp = if (prefs.resolveBottomChinDp() > 10f || prefs.oneHandedMode == 2) 11.5f else 28.5f,
             onPressFeedback = { vibrateTick() },
             onTap = {
                 commitFirstCandidateIfComposing()
@@ -1323,10 +1484,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             isDarkTheme = isDarkTheme,
             onPressFeedback = { vibrateTick() },
             onTap = {
-                commitFirstCandidateIfComposing()
-                showPredictionsActive = false
-                commitDirectText(if (inputLang == InputLang.BILINGUAL_CN_EN) "，" else ",", bypassAutoSpace = true)
-                refreshCandidates(updateEditorComposing = false)
+                onCommaKeyTapped()
             },
             onSwipeUpOrHold = {
                 vibrateTick(strong = true)
@@ -1354,10 +1512,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             isDarkTheme = isDarkTheme,
             onPressFeedback = { vibrateTick() },
             onTap = {
-                commitFirstCandidateIfComposing()
-                showPredictionsActive = false
-                commitDirectText(if (inputLang == InputLang.BILINGUAL_CN_EN) "。" else ".", bypassAutoSpace = true)
-                refreshCandidates(updateEditorComposing = false)
+                onPeriodKeyTapped()
             },
             onSwipeUpOrHold = {
                 vibrateTick(strong = true)
@@ -1405,7 +1560,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             fontScale = fScale,
             isFuncKey = true,
             isDarkTheme = isDarkTheme,
-            bottomRightRadiusDp = 28.5f,
+            bottomRightRadiusDp = if (prefs.resolveBottomChinDp() > 10f || prefs.oneHandedMode == 1) 11.5f else 28.5f,
             onPressFeedback = { vibrateTick() },
             onTap = { onEnterPressed() }
         ).apply {
@@ -1455,12 +1610,29 @@ class CrispTypeInputMethodService : InputMethodService() {
             },
             onSwipeUpOrHold = {
                 vibrateTick(strong = true)
-                commitFirstCandidateIfComposing()
-                showPredictionsActive = false
-                // Dynamically output Half-Width ASCII in English mode and Full-Width punctuation in Chinese mode!
-                val liveSub = resolveKeySubSymbol(upperLetter, inputLang == InputLang.BILINGUAL_CN_EN)
-                commitDirectText(liveSub, bypassAutoSpace = true)
-                refreshCandidates(updateEditorComposing = false)
+                val isCn = (inputLang == InputLang.BILINGUAL_CN_EN)
+                var liveSub = resolveKeySubSymbol(upperLetter, isCn)
+                if (isActiveMathComposing() && liveSub.length == 1 && (liveSub[0].isDigit() || liveSub[0] in "+-*/%^()")) {
+                    composingBuffer.append(liveSub)
+                    refreshCandidates(updateEditorComposing = true)
+                } else if (isActiveMathComposing() && (liveSub == "（" || liveSub == "）")) {
+                    composingBuffer.append(if (liveSub == "（") "(" else ")")
+                    refreshCandidates(updateEditorComposing = true)
+                } else {
+                    commitSmartOrFirstCandidateBeforePunct()
+                    showPredictionsActive = false
+                    if (isCn && prefs.smartAlternatingQuotes && (liveSub == "“" || liveSub == "”")) {
+                        val before = runCatching { currentInputConnection?.getTextBeforeCursor(120, 0) }.getOrNull()
+                        liveSub = SmartQuoteAndContextHelper.resolveNextChineseDoubleQuote(before)
+                    } else if (isCn && prefs.smartHalfWidthPeriod && liveSub == "：") {
+                        val ic = currentInputConnection
+                        if (ic != null && shouldAutoOutputHalfWidthColon(ic)) {
+                            liveSub = ":"
+                        }
+                    }
+                    commitDirectText(liveSub, bypassAutoSpace = true)
+                    refreshCandidates(updateEditorComposing = false)
+                }
             }
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
@@ -1468,6 +1640,62 @@ class CrispTypeInputMethodService : InputMethodService() {
         letterKeyBindings.add(upperLetter to keyView)
         return keyView
     }
+
+    private fun isActiveMathComposing(): Boolean {
+        if (!prefs.dynamicMacrosEnabled || composingBuffer.isEmpty()) return false
+        val c0 = composingBuffer[0]
+        return c0 == '=' || ((c0 == 'v' || c0 == 'V') && (composingBuffer.length == 1 || composingBuffer.any { it.isDigit() }))
+    }
+
+    private fun onNumberOrMathDigitTapped(token: String) {
+        if (isActiveMathComposing()) {
+            composingBuffer.append(token)
+            refreshCandidates(updateEditorComposing = true)
+            return
+        }
+        if (prefs.dynamicMacrosEnabled && composingBuffer.isEmpty() && token == "=" && inputLang == InputLang.BILINGUAL_CN_EN) {
+            composingBuffer.append("=")
+            refreshCandidates(updateEditorComposing = true)
+            updateQwertyKeyFacesInPlace()
+            return
+        }
+        commitSmartOrFirstCandidateBeforePunct()
+        showPredictionsActive = false
+        commitDirectText(token, bypassAutoSpace = true)
+        refreshCandidates(updateEditorComposing = false)
+    }
+
+    private fun makeShuangpinSemicolonKey(weight: Float): View =
+        HyperOsKeyCapView(
+            context = this,
+            primaryText = ";",
+            subText = "ing",
+            swipePreviewSymbol = "；",
+            fontScale = effectiveKeyFontScale(),
+            isFuncKey = false,
+            isDarkTheme = isDarkTheme,
+            onPressFeedback = { vibrateTick() },
+            onTap = {
+                val usesSemi = ShuangpinSchema.fromId(prefs.shuangpinSchemaId).usesSemicolonKey
+                if (inputLang == InputLang.BILINGUAL_CN_EN && usesSemi && shiftState == ShiftState.LOWER) {
+                    onAlphaKey(";")
+                } else {
+                    commitSmartOrFirstCandidateBeforePunct()
+                    showPredictionsActive = false
+                    commitDirectText(if (inputLang == InputLang.BILINGUAL_CN_EN) "；" else ";", bypassAutoSpace = true)
+                    refreshCandidates(updateEditorComposing = false)
+                }
+            },
+            onSwipeUpOrHold = {
+                vibrateTick(strong = true)
+                commitSmartOrFirstCandidateBeforePunct()
+                showPredictionsActive = false
+                commitDirectText("；", bypassAutoSpace = true)
+                refreshCandidates(updateEditorComposing = false)
+            }
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
+        }
 
     private fun makeHyperOsBackspaceKey(weight: Float): View {
         val key = HyperOsKeyCapView(
@@ -1562,21 +1790,40 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
 
         var downX = 0f
+        var downY = 0f
         var lastStepX = 0f
         var draggedCursor = false
         var holdVoiceTriggered = false
-        val stepPx = dp(12.5f).toFloat()
+        val dragStartSlopPx = dp(21f).toFloat()
+        val stepPx = dp(11.5f).toFloat()
 
         val holdRunnable = Runnable {
             if (!draggedCursor) {
                 holdVoiceTriggered = true
-                isSpaceHoldDictating = true
-                spaceKey.isVoiceRecordingActive = true
-                spaceKey.invalidate()
-                vibrateTick(strong = true)
-                commitFirstCandidateIfComposing()
-                showInlineStreamingBanner("● 正在聆听…")
-                startVoiceDictation()
+                if (!voiceEngine.canStartDictation(prefs)) {
+                    vibrateTick()
+                    showInlineStreamingBanner("尚未下载离线语音模型 · 点此打开轻言设置下载") {
+                        hideInlineStreamingBanner()
+                        runCatching {
+                            startActivity(Intent(this, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            })
+                        }
+                    }
+                    mainHandler.postDelayed({
+                        if (!isSpaceHoldDictating && !voiceEngine.isCurrentlyRecording()) {
+                            hideInlineStreamingBanner()
+                        }
+                    }, 3800L)
+                } else {
+                    isSpaceHoldDictating = true
+                    spaceKey.isVoiceRecordingActive = true
+                    spaceKey.invalidate()
+                    vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.VOICE_START)
+                    commitFirstCandidateIfComposing()
+                    showInlineStreamingBanner("● 正在聆听…")
+                    startVoiceDictation()
+                }
             }
         }
 
@@ -1586,18 +1833,21 @@ class CrispTypeInputMethodService : InputMethodService() {
                     spaceKey.isPressed = true
                     spaceKey.invalidate()
                     downX = ev.rawX
+                    downY = ev.rawY
                     lastStepX = downX
                     draggedCursor = false
                     holdVoiceTriggered = false
                     vibrateTick()
-                    mainHandler.postDelayed(holdRunnable, 185L)
+                    mainHandler.postDelayed(holdRunnable, 360L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dxTotal = ev.rawX - downX
-                    if (!holdVoiceTriggered && abs(dxTotal) > stepPx) {
+                    val dyTotal = ev.rawY - downY
+                    if (!holdVoiceTriggered && (draggedCursor || (abs(dxTotal) > dragStartSlopPx && abs(dxTotal) > abs(dyTotal) * 1.35f))) {
                         if (!draggedCursor) {
                             draggedCursor = true
+                            lastStepX = ev.rawX
                             mainHandler.removeCallbacks(holdRunnable)
                             if (composingBuffer.isNotEmpty()) {
                                 commitFirstCandidateIfComposing()
@@ -1606,7 +1856,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                         val deltaSteps = ((ev.rawX - lastStepX) / stepPx).toInt()
                         if (deltaSteps != 0) {
                             moveCursorBy(deltaSteps, select = false)
-                            vibrateTick()
+                            vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
                             lastStepX += deltaSteps * stepPx
                         }
                     }
@@ -1618,16 +1868,17 @@ class CrispTypeInputMethodService : InputMethodService() {
                     spaceKey.invalidate()
                     mainHandler.removeCallbacks(holdRunnable)
                     if (holdVoiceTriggered) {
+                        val wasRecording = voiceEngine.isCurrentlyRecording()
                         isSpaceHoldDictating = false
-                        if (voiceEngine.isCurrentlyRecording()) {
+                        if (wasRecording) {
                             showInlineStreamingBanner("● 正在识别…")
                             stopVoiceAndCommit(autoReturnToKeyboard = false)
-                        } else {
+                        } else if (voiceInlineBanner?.hasOnClickListeners() != true) {
                             mainHandler.postDelayed({
                                 if (!isSpaceHoldDictating && !voiceEngine.isCurrentlyRecording()) {
                                     hideInlineStreamingBanner()
                                 }
-                            }, 1300L)
+                            }, 2200L)
                         }
                     } else if (!draggedCursor && ev.actionMasked == MotionEvent.ACTION_UP) {
                         onSpaceTapped()
@@ -1640,18 +1891,35 @@ class CrispTypeInputMethodService : InputMethodService() {
         return spaceKey
     }
 
-    private fun showInlineStreamingBanner(msg: String) {
+    private fun showInlineStreamingBanner(msg: String, onBannerClick: (() -> Unit)? = null) {
         predToolboxBtn?.visibility = View.GONE
         predCloseBtn?.visibility = View.GONE
+        inlineAutofillScroll?.visibility = View.GONE
+        otpQuickChipView?.visibility = View.GONE
         candidateScrollView?.visibility = View.GONE
         expandCandBtn?.visibility = View.GONE
         toolbarContainer?.visibility = View.GONE
-        voiceInlineBanner?.visibility = View.VISIBLE
-        voiceInlineBanner?.text = msg
+        voiceInlineBanner?.apply {
+            visibility = View.VISIBLE
+            text = msg
+            if (onBannerClick != null) {
+                setOnClickListener {
+                    vibrateTick()
+                    onBannerClick()
+                }
+            } else {
+                setOnClickListener(null)
+                isClickable = false
+            }
+        }
     }
 
     private fun hideInlineStreamingBanner() {
-        voiceInlineBanner?.visibility = View.GONE
+        voiceInlineBanner?.apply {
+            setOnClickListener(null)
+            isClickable = false
+            visibility = View.GONE
+        }
         refreshCandidates(updateEditorComposing = false)
     }
 
@@ -2085,8 +2353,36 @@ class CrispTypeInputMethodService : InputMethodService() {
             }
             for (cand in rowItems) {
                 val disp = maybeTraditional(cand.text)
-                row.addView(makeKeyButton(disp, weight = 1f, isFunc = false, customSp = 19.5f) {
+                val adaptiveSp = when {
+                    disp.length <= 2 -> 19.0f
+                    disp.length <= 4 -> 15.8f
+                    disp.length <= 6 -> 13.5f
+                    else -> 12.0f
+                }
+                row.addView(makeKeyButton(disp, weight = 1f, isFunc = false, customSp = adaptiveSp) {
                     selectCandidate(cand)
+                }.apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setOnLongClickListener { anchor ->
+                        val qKey = composingBuffer.toString()
+                        if (qKey.isNotEmpty()) {
+                            vibrateTick(strong = true, sourceView = anchor)
+                            candOverrides.showCandidateActionPopup(
+                                anchorView = anchor,
+                                isDarkTheme = isDarkTheme,
+                                queryKey = qKey,
+                                word = cand.text,
+                                onPinToggled = { refreshCandidates(updateEditorComposing = false) },
+                                onDeleted = { refreshCandidates(updateEditorComposing = false) },
+                                onUndoRequested = {
+                                    candOverrides.undoLastSuppress()
+                                    refreshCandidates(updateEditorComposing = false)
+                                }
+                            )
+                            true
+                        } else false
+                    }
                 })
             }
             repeat(4 - rowItems.size) {
@@ -2108,20 +2404,31 @@ class CrispTypeInputMethodService : InputMethodService() {
             expandCandBtn?.invalidate()
             renderActivePanel()
         })
-        bottomRow.addView(makeKeyButton("⌫ 退格", weight = 1f, isFunc = true) {
+        bottomRow.addView(attachRepeatingBackspace(makeKeyButton("⌫ 退格", weight = 1f, isFunc = true) {
             onBackspacePressed()
-        })
+        }))
         outer.addView(bottomRow)
         return outer
     }
 
     private fun buildNumberSymPanel(): View {
-        val rows = arrayOf(
-            arrayOf("+", "1", "2", "3", "⌫"),
-            arrayOf("-", "4", "5", "6", "␣"),
-            if (inputLang == InputLang.PURE_EN) arrayOf("*", "7", "8", "9", "/") else arrayOf("×", "7", "8", "9", "÷"),
-            arrayOf("返回", ":", ".", "0", "↵")
-        )
+        val inputCls = (currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+        val isPhoneField = (inputCls == InputType.TYPE_CLASS_PHONE)
+        val rows = if (isPhoneField) {
+            arrayOf(
+                arrayOf("+", "1", "2", "3", "⌫"),
+                arrayOf("-", "4", "5", "6", "␣"),
+                arrayOf("*", "7", "8", "9", "#"),
+                arrayOf("返回", ",", ".", "0", "↵")
+            )
+        } else {
+            arrayOf(
+                arrayOf("+", "1", "2", "3", "⌫"),
+                arrayOf("-", "4", "5", "6", "␣"),
+                if (inputLang == InputLang.PURE_EN) arrayOf("*", "7", "8", "9", "/") else arrayOf("*", "7", "8", "9", "#"),
+                arrayOf("返回", ",", ".", "0", "↵")
+            )
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isMotionEventSplittingEnabled = true
@@ -2141,7 +2448,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             for ((idx, k) in r.withIndex()) {
                 val isFunc = idx == 0 || idx == 4
                 val w = if (idx in 1..3) 1.22f else 0.95f
-                rowView.addView(makeKeyButton(k, weight = w, isFunc = isFunc, customSp = if (k.length == 1) 21f else 15.5f) {
+                val btn = makeKeyButton(k, weight = w, isFunc = isFunc, customSp = if (k.length == 1) 21f else 15.5f) {
                     when (k) {
                         "返回" -> {
                             panelMode = PanelMode.ALPHA_26
@@ -2150,9 +2457,10 @@ class CrispTypeInputMethodService : InputMethodService() {
                         "⌫" -> onBackspacePressed()
                         "␣" -> currentInputConnection?.commitText(" ", 1)
                         "↵" -> onEnterPressed()
-                        else -> commitDirectText(k, bypassAutoSpace = true)
+                        else -> onNumberOrMathDigitTapped(k)
                     }
-                })
+                }
+                rowView.addView(if (k == "⌫") attachRepeatingBackspace(btn) else btn)
             }
             container.addView(rowView)
         }
@@ -2537,6 +2845,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                         voiceAutoPrefixSpace = ""
                         commitDirectText(outText, fromVoice = true)
                     }
+                    VoicePostEditLearner.onVoiceCommitted(outText)
                     lastStreamedEditorText = ""
                     lastStreamedCleanPreview = ""
                     voiceStatusText?.text = "已完成输入 · 点击可继续说话"
@@ -2645,7 +2954,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
 
         if (inputLang == InputLang.BILINGUAL_CN_EN && (wasSingleShift || wasCapsLock)) {
-            commitFirstCandidateIfComposing()
+            commitSmartOrFirstCandidateBeforePunct()
             showPredictionsActive = false
             commitDirectText(ch.uppercase(), bypassAutoSpace = true)
             refreshCandidates(updateEditorComposing = false)
@@ -2672,7 +2981,11 @@ class CrispTypeInputMethodService : InputMethodService() {
     private fun formatEditorComposingPreedit(raw: String): String {
         if (raw.isEmpty()) return ""
         return if (inputLang == InputLang.BILINGUAL_CN_EN) {
-            lexicon.segmentSyllables(raw.lowercase()).joinToString("'")
+            lexicon.formatChinesePreedit(
+                rawInput = raw,
+                shuangpinSchema = ShuangpinSchema.fromId(prefs.shuangpinSchemaId),
+                expandShuangpinPreedit = prefs.showShuangpinExpandedPreedit
+            )
         } else {
             raw
         }
@@ -2682,7 +2995,8 @@ class CrispTypeInputMethodService : InputMethodService() {
         count: Int,
         isPrediction: Boolean,
         textAt: (Int) -> String,
-        onClickAt: (Int) -> Unit
+        onClickAt: (Int) -> Unit,
+        onLongClickAt: ((Int, View) -> Boolean)? = null
     ) {
         val n = minOf(count, candidateChipPool.size)
         for (i in 0 until n) {
@@ -2693,6 +3007,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             slot.view.typeface = if (highlight) boldMediumTypeface else Typeface.DEFAULT
             slot.view.setTextColor(if (highlight) bgAccent else txtPrimary)
             slot.action = { onClickAt(i) }
+            slot.longPressAction = if (onLongClickAt != null) { v -> onLongClickAt(i, v) } else null
             if (slot.view.visibility != View.VISIBLE) {
                 slot.view.visibility = View.VISIBLE
             }
@@ -2700,6 +3015,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         for (i in n until candidateChipPool.size) {
             val slot = candidateChipPool[i]
             slot.action = null
+            slot.longPressAction = null
             if (slot.view.visibility != View.GONE) {
                 slot.view.visibility = View.GONE
             }
@@ -2724,11 +3040,54 @@ class CrispTypeInputMethodService : InputMethodService() {
             if (voiceInlineBanner?.visibility == View.VISIBLE) {
                 predToolboxBtn?.visibility = View.GONE
                 predCloseBtn?.visibility = View.GONE
+                inlineAutofillScroll?.visibility = View.GONE
+                otpQuickChipView?.visibility = View.GONE
                 candidateScrollView?.visibility = View.GONE
                 toolbarContainer?.visibility = View.GONE
                 return
             }
 
+            if (prefs.inlineAutofillEnabled && hasActiveInlineAutofill && (inlineAutofillStrip?.childCount ?: 0) > 0) {
+                toolbarContainer?.visibility = View.GONE
+                candidateScrollView?.visibility = View.GONE
+                otpQuickChipView?.visibility = View.GONE
+                predToolboxBtn?.visibility = View.VISIBLE
+                predCloseBtn?.visibility = View.GONE
+                inlineAutofillScroll?.visibility = View.VISIBLE
+                return
+            } else {
+                inlineAutofillScroll?.visibility = View.GONE
+            }
+
+            val freshOtp = if (prefs.inlineAutofillEnabled) clipboardMgr.getFreshOtpSuggestion() else null
+            if (freshOtp != null) {
+                toolbarContainer?.visibility = View.GONE
+                candidateScrollView?.visibility = View.GONE
+                predToolboxBtn?.visibility = View.VISIBLE
+                otpQuickChipView?.apply {
+                    text = "🔑 验证码 ${freshOtp.code} · 点击填入"
+                    visibility = View.VISIBLE
+                    setOnClickListener {
+                        vibrateTick(strong = true, sourceView = it)
+                        clipboardMgr.markOtpConsumed(freshOtp.code)
+                        commitDirectText(freshOtp.code, bypassAutoSpace = true)
+                        refreshCandidates(updateEditorComposing = false)
+                    }
+                }
+                predCloseBtn?.apply {
+                    visibility = View.VISIBLE
+                    setOnClickListener {
+                        vibrateTick()
+                        clipboardMgr.markOtpConsumed(freshOtp.code)
+                        refreshCandidates(updateEditorComposing = false)
+                    }
+                }
+                return
+            } else {
+                otpQuickChipView?.visibility = View.GONE
+            }
+
+            activeDirectEnToken = null
             // Live & Post-Space English Spell-Correction & Completion Bar in Default Direct Mode (`英·单字`)!
             if (inputLang == InputLang.PURE_EN && !prefs.englishWordMode && prefs.typoCorrection && !isVoiceStreamingComposing) {
                 val ic = currentInputConnection
@@ -2745,6 +3104,14 @@ class CrispTypeInputMethodService : InputMethodService() {
                     val tokenLen = scanEnd - scanStart
                     if (cleanBoundary && tokenLen in 2..20) {
                         val token = before.substring(scanStart, scanEnd)
+                        activeDirectEnToken = token
+                        if (token == dismissedDirectEnToken) {
+                            predToolboxBtn?.visibility = View.GONE
+                            predCloseBtn?.visibility = View.GONE
+                            candidateScrollView?.visibility = View.GONE
+                            toolbarContainer?.visibility = View.VISIBLE
+                            return
+                        }
                         val replaceCharsCount = if (hasTrailingSingleSpace) tokenLen + 1 else tokenLen
                         val assistCands = lexicon.queryEnglishDirectAssist(
                             typedToken = token,
@@ -2755,7 +3122,15 @@ class CrispTypeInputMethodService : InputMethodService() {
                         if (assistCands.isNotEmpty()) {
                             toolbarContainer?.visibility = View.GONE
                             predToolboxBtn?.visibility = View.VISIBLE
-                            predCloseBtn?.visibility = View.VISIBLE
+                            predCloseBtn?.apply {
+                                visibility = View.VISIBLE
+                                setOnClickListener {
+                                    vibrateTick()
+                                    showPredictionsActive = false
+                                    dismissedDirectEnToken = activeDirectEnToken
+                                    refreshCandidates(updateEditorComposing = false)
+                                }
+                            }
                             candidateScrollView?.visibility = View.VISIBLE
                             currentCandidates = assistCands
                             bindPooledChips(
@@ -2777,7 +3152,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                                             }
                                         }
                                         LocalInputStats.recordSpellReplacement(this@CrispTypeInputMethodService, token, chosen, hasTrailingSingleSpace)
-                                        if (prefs.userLearning) {
+                                        if (canLearnInCurrentSession()) {
                                             lexicon.recordSelection(token.lowercase(), token.lowercase(), null, chosen)
                                         }
                                         lastCommittedWord = chosen
@@ -2804,7 +3179,15 @@ class CrispTypeInputMethodService : InputMethodService() {
                 if (preds.isNotEmpty()) {
                     toolbarContainer?.visibility = View.GONE
                     predToolboxBtn?.visibility = View.VISIBLE
-                    predCloseBtn?.visibility = View.VISIBLE
+                    predCloseBtn?.apply {
+                        visibility = View.VISIBLE
+                        setOnClickListener {
+                            vibrateTick()
+                            showPredictionsActive = false
+                            dismissedDirectEnToken = activeDirectEnToken
+                            refreshCandidates(updateEditorComposing = false)
+                        }
+                    }
                     candidateScrollView?.visibility = View.VISIBLE
                     currentCandidates = emptyList()
                     bindPooledChips(
@@ -2840,9 +3223,11 @@ class CrispTypeInputMethodService : InputMethodService() {
         toolbarContainer?.visibility = View.GONE
         predToolboxBtn?.visibility = View.GONE
         predCloseBtn?.visibility = View.GONE
+        inlineAutofillScroll?.visibility = View.GONE
+        otpQuickChipView?.visibility = View.GONE
         candidateScrollView?.visibility = View.VISIBLE
 
-        val cands = if (inputLang == InputLang.PURE_EN) {
+        val rawCands = if (inputLang == InputLang.PURE_EN) {
             lexicon.queryEnglishOnly(
                 rawInput = raw,
                 isCapsLocked = (shiftState == ShiftState.CAPS_LOCK),
@@ -2850,14 +3235,18 @@ class CrispTypeInputMethodService : InputMethodService() {
                 limit = 28
             )
         } else {
-            lexicon.queryChineseOnly(
+            lexicon.queryChineseEnhanced(
                 rawInput = raw,
+                shuangpinSchema = ShuangpinSchema.fromId(prefs.shuangpinSchemaId),
+                enableMixedCnEn = prefs.mixedCnEnSingleBuffer,
+                enableDynamicMacros = prefs.dynamicMacrosEnabled,
                 enableFuzzy = prefs.fuzzyPinyin,
                 enableTypoCorrection = prefs.typoCorrection,
                 prevCommittedWord = lastCommittedWord,
                 limit = 48
             )
         }
+        val cands = candOverrides.applyOverrides(raw, rawCands) { it.text }
         currentCandidates = cands
 
         expandCandBtn?.visibility = if (cands.size > 5) View.VISIBLE else View.GONE
@@ -2869,6 +3258,24 @@ class CrispTypeInputMethodService : InputMethodService() {
             textAt = { idx -> maybeTraditional(cands[idx].text) },
             onClickAt = { idx ->
                 if (idx in cands.indices) selectCandidate(cands[idx])
+            },
+            onLongClickAt = { idx, anchor ->
+                if (idx in cands.indices) {
+                    vibrateTick(strong = true, sourceView = anchor)
+                    candOverrides.showCandidateActionPopup(
+                        anchorView = anchor,
+                        isDarkTheme = isDarkTheme,
+                        queryKey = raw,
+                        word = cands[idx].text,
+                        onPinToggled = { refreshCandidates(updateEditorComposing = false) },
+                        onDeleted = { refreshCandidates(updateEditorComposing = false) },
+                        onUndoRequested = {
+                            candOverrides.undoLastSuppress()
+                            refreshCandidates(updateEditorComposing = false)
+                        }
+                    )
+                    true
+                } else false
             }
         )
         candidateScrollView?.scrollTo(0, 0)
@@ -2881,7 +3288,7 @@ class CrispTypeInputMethodService : InputMethodService() {
     private fun onPredictionSelected(rawWord: String, displayWord: String) {
         val prev = lastCommittedWord
         commitDirectText(displayWord)
-        if (prefs.userLearning) {
+        if (canLearnInCurrentSession()) {
             lexicon.recordSelection(null, null, prev, rawWord)
         }
         lastCommittedWord = rawWord
@@ -2898,7 +3305,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         val consumedSeg = lexicon.segmentSyllables(consumedRaw.lowercase()).joinToString("'")
         val finalDisplayWord = maybeTraditional(cand.text)
 
-        if (prefs.userLearning) {
+        if (canLearnInCurrentSession()) {
             lexicon.recordSelection(
                 queryCompact = consumedRaw,
                 querySegmented = consumedSeg,
@@ -2911,7 +3318,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             sessionConsumedSyllables.add(consumedSeg)
             sessionChosenPieces.add(cand.text)
             if (remain.isEmpty()) {
-                if (prefs.userLearning && sessionChosenPieces.size >= 2) {
+                if (canLearnInCurrentSession() && sessionChosenPieces.size >= 2) {
                     lexicon.learnCustomPhrase(
                         segmentedPinyin = sessionConsumedSyllables.joinToString("'"),
                         combinedWord = sessionChosenPieces.joinToString("")
@@ -2938,6 +3345,9 @@ class CrispTypeInputMethodService : InputMethodService() {
                 ic.commitText(fullCommit, 1)
                 isEditorComposingActive = false
                 activeEditorPreeditLen = 0
+                if (suffixSpace == " ") {
+                    lastSpaceCommitUptimeMs = SystemClock.uptimeMillis()
+                }
             } else {
                 composingBuffer.append(remain)
                 val remPreedit = formatEditorComposingPreedit(remain)
@@ -2961,6 +3371,21 @@ class CrispTypeInputMethodService : InputMethodService() {
         lastSpaceCommitUptimeMs = 0L
 
         if (composingBuffer.isEmpty()) {
+            val learnedHotCandidate = if (!isSessionIncognito) {
+                VoicePostEditLearner.checkPostVoiceCorrectionCandidate(finalDisplayWord)
+            } else null
+            if (learnedHotCandidate != null) {
+                showInlineStreamingBanner("＋ 记住语音热词「$learnedHotCandidate」· 点击加入个人词库") {
+                    hideInlineStreamingBanner()
+                    val (_, msg) = BilingualLexiconEngine.addCustomHotwords(this, learnedHotCandidate)
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+                mainHandler.postDelayed({
+                    if (!isSpaceHoldDictating && !voiceEngine.isCurrentlyRecording()) {
+                        hideInlineStreamingBanner()
+                    }
+                }, 4800L)
+            }
             showPredictionsActive = prefs.nextWordPrediction
             if (panelMode == PanelMode.CANDIDATE_GRID) {
                 panelMode = PanelMode.ALPHA_26
@@ -2990,6 +3415,10 @@ class CrispTypeInputMethodService : InputMethodService() {
             lastCommittedWord = trimmed
         }
         lastSpaceCommitUptimeMs = 0L
+        lastAutoSmartDotUptimeMs = 0L
+        lastDismissedSmartDotUptimeMs = 0L
+        lastAutoSmartCommaUptimeMs = 0L
+        dismissedDirectEnToken = null
     }
 
     private fun commitFirstCandidateIfComposing() {
@@ -3005,7 +3434,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                 val raw = composingBuffer.toString()
                 resetComposingSessionState(clearEditorComposing = false)
                 commitDirectText(maybeTraditional(top.text))
-                if (prefs.userLearning) {
+                if (canLearnInCurrentSession()) {
                     lexicon.recordSelection(raw, lexicon.segmentSyllables(raw.lowercase()).joinToString("'"), null, top.text)
                 }
                 updateQwertyKeyFacesInPlace()
@@ -3050,16 +3479,27 @@ class CrispTypeInputMethodService : InputMethodService() {
         val now = SystemClock.uptimeMillis()
 
         if (prefs.doubleSpacePeriod && (now - lastSpaceCommitUptimeMs) in 20L..330L) {
-            val before2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-            if (before2.length == 2 && before2[1] == ' ' && (before2[0].isLetterOrDigit() || before2[0].code in 0x4E00..0x9FFF)) {
-                ic.beginBatchEdit()
-                ic.deleteSurroundingText(1, 0)
-                ic.commitText(if (inputLang == InputLang.BILINGUAL_CN_EN) "。" else ". ", 1)
-                ic.endBatchEdit()
-                lastSpaceCommitUptimeMs = 0L
-                showPredictionsActive = false
-                refreshCandidates(updateEditorComposing = false)
-                return
+            val beforeWindow = ic.getTextBeforeCursor(48, 0)?.toString() ?: ""
+            if (beforeWindow.length >= 2 && beforeWindow.last() == ' ') {
+                val prevCh = beforeWindow[beforeWindow.length - 2]
+                if (prevCh.isLetterOrDigit() || prevCh.code in 0x4E00..0x9FFF || prevCh in ")）\"”’】》」") {
+                    val outPeriod = if (inputLang != InputLang.BILINGUAL_CN_EN) {
+                        ". "
+                    } else if (prefs.smartHalfWidthPeriod && isPureAsciiClauseBeforeSpace(beforeWindow)) {
+                        ". "
+                    } else {
+                        "。"
+                    }
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(outPeriod, 1)
+                    ic.endBatchEdit()
+                    lastSpaceCommitUptimeMs = 0L
+                    lastAutoSmartDotUptimeMs = 0L
+                    showPredictionsActive = false
+                    refreshCandidates(updateEditorComposing = false)
+                    return
+                }
             }
         }
 
@@ -3084,14 +3524,243 @@ class CrispTypeInputMethodService : InputMethodService() {
                 updateQwertyKeyFacesInPlace()
             }
         } else {
+            VoicePostEditLearner.onBackspacePressed()
             showPredictionsActive = false
             LocalInputStats.resetTypingBoundary()
             val ic = currentInputConnection ?: return
             val selected = ic.getSelectedText(0)
-            if (!selected.isNullOrEmpty()) ic.commitText("", 1)
-            else ic.deleteSurroundingText(1, 0)
+            if (!selected.isNullOrEmpty()) {
+                lastAutoSmartDotUptimeMs = 0L
+                ic.commitText("", 1)
+            } else {
+                val now = SystemClock.uptimeMillis()
+                if (lastAutoSmartDotUptimeMs > 0L && (now - lastAutoSmartDotUptimeMs) in 1L..4000L) {
+                    val prev1 = runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty()
+                    if (prev1 == ".") {
+                        lastDismissedSmartDotUptimeMs = now
+                    }
+                }
+                lastAutoSmartDotUptimeMs = 0L
+                ic.deleteSurroundingText(1, 0)
+            }
             refreshCandidates(updateEditorComposing = false)
         }
+    }
+
+
+    private fun isPureAsciiClauseBeforeSpace(beforeWithTrailingSpace: String): Boolean {
+        val body = beforeWithTrailingSpace.dropLast(1)
+        if (body.isEmpty()) return false
+        val lastCh = body.last()
+        if (!(lastCh in 'a'..'z' || lastCh in 'A'..'Z' || lastCh in '0'..'9')) return false
+        var hasAsciiLetter = false
+        for (i in body.length - 1 downTo 0) {
+            val ch = body[i]
+            if (ch == '\n' || ch == '\r' || ch in "，。？！；：、") break
+            if (ch.code in 0x4E00..0x9FFF || ch.code in 0x3400..0x4DBF) return false
+            if (ch in 'a'..'z' || ch in 'A'..'Z') hasAsciiLetter = true
+        }
+        return hasAsciiLetter
+    }
+
+    private fun shouldAutoOutputHalfWidthDot(ic: InputConnection): Boolean {
+        val inputType = currentInputEditorInfo?.inputType ?: 0
+        val cls = inputType and InputType.TYPE_MASK_CLASS
+        if (cls == InputType.TYPE_CLASS_NUMBER) return true
+        if (cls == InputType.TYPE_CLASS_TEXT) {
+            val variation = inputType and InputType.TYPE_MASK_VARIATION
+            if (variation == InputType.TYPE_TEXT_VARIATION_URI ||
+                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+            ) {
+                return true
+            }
+        }
+
+        val before = runCatching { ic.getTextBeforeCursor(48, 0)?.toString() }.getOrNull().orEmpty()
+        if (before.isEmpty()) return false
+        val prev = before.last()
+
+        // 1. After Arabic digits (decimals 3.14, numbered lists 1., versions v1.8.1, IP addresses 192.168.1.1)
+        if (prev in '0'..'9' || prev in '０'..'９') return true
+
+        // 2. After ASCII English letters (URLs/domains github.com, filenames README.md, code obj.prop, abbreviations Dr./e.g., English clauses)
+        if (prev in 'a'..'z' || prev in 'A'..'Z') return true
+
+        // 3. Consecutive explicit ASCII dots (e.g. "../" or "..." when not immediately flipping a fresh auto-dot)
+        if (prev == '.') return true
+
+        return false
+    }
+
+    private fun isUriOrEmailEditorField(): Boolean {
+        val inputType = currentInputEditorInfo?.inputType ?: 0
+        if ((inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return variation == InputType.TYPE_TEXT_VARIATION_URI ||
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+    }
+
+    private fun commitSmartOrFirstCandidateBeforePunct() {
+        if (composingBuffer.isEmpty()) return
+        if (inputLang == InputLang.PURE_EN) {
+            commitRawIfComposing()
+            return
+        }
+        val before = runCatching { currentInputConnection?.getTextBeforeCursor(32, 0)?.toString() }.getOrNull().orEmpty()
+        if (lexicon.shouldCommitRawAsciiOnSmartPunct(composingBuffer.toString(), before, isUriOrEmailEditorField())) {
+            commitRawIfComposing()
+        } else {
+            commitFirstCandidateIfComposing()
+        }
+    }
+
+    private fun shouldAutoOutputHalfWidthColon(ic: InputConnection): Boolean {
+        if (isUriOrEmailEditorField()) return true
+        val before = runCatching { ic.getTextBeforeCursor(24, 0)?.toString() }.getOrNull().orEmpty()
+        if (before.isEmpty()) return false
+        val prev = before.last()
+        if (prev in '0'..'9' || prev in '０'..'９') return true
+        val lowerTail = before.takeLast(12).lowercase()
+        return lowerTail.endsWith("http") || lowerTail.endsWith("https") || lowerTail.endsWith("ftp") || lowerTail.endsWith("localhost")
+    }
+
+    private fun onCommaKeyTapped() {
+        val hadComposing = composingBuffer.isNotEmpty()
+        commitSmartOrFirstCandidateBeforePunct()
+        showPredictionsActive = false
+
+        if (inputLang != InputLang.BILINGUAL_CN_EN) {
+            lastAutoSmartCommaUptimeMs = 0L
+            commitDirectText(",", bypassAutoSpace = true)
+            refreshCandidates(updateEditorComposing = false)
+            return
+        }
+
+        val ic = currentInputConnection
+        val now = SystemClock.uptimeMillis()
+        if (prefs.smartHalfWidthPeriod && !hadComposing && ic != null &&
+            lastAutoSmartCommaUptimeMs > 0L && (now - lastAutoSmartCommaUptimeMs) in 1L..1800L
+        ) {
+            val prev1 = runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty()
+            if (prev1 == ",") {
+                lastAutoSmartCommaUptimeMs = 0L
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText("，", 1)
+                ic.endBatchEdit()
+                refreshCandidates(updateEditorComposing = false)
+                return
+            }
+        }
+
+        val before = runCatching { ic?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull().orEmpty()
+        val useHalfComma = prefs.smartHalfWidthPeriod && (
+            isUriOrEmailEditorField() ||
+                ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER ||
+                (before.isNotEmpty() && (before.last() in '0'..'9' || before.last() in '０'..'９'))
+            )
+        if (useHalfComma) {
+            commitDirectText(",", bypassAutoSpace = true)
+            lastAutoSmartCommaUptimeMs = SystemClock.uptimeMillis()
+        } else {
+            lastAutoSmartCommaUptimeMs = 0L
+            commitDirectText("，", bypassAutoSpace = true)
+        }
+        refreshCandidates(updateEditorComposing = false)
+    }
+
+    private fun attachRepeatingBackspace(btn: TextView): TextView {
+        var repeatTicks = 0
+        val repeatTask = object : Runnable {
+            override fun run() {
+                repeatTicks++
+                vibrateTick()
+                onBackspacePressed()
+                mainHandler.postDelayed(this, if (repeatTicks > 7) 40L else 65L)
+            }
+        }
+        btn.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    repeatTicks = 0
+                    vibrateTick()
+                    onBackspacePressed()
+                    mainHandler.postDelayed(repeatTask, 330L)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    mainHandler.removeCallbacks(repeatTask)
+                    true
+                }
+                else -> false
+            }
+        }
+        return btn
+    }
+
+    private fun onPeriodKeyTapped() {
+        val hadComposing = composingBuffer.isNotEmpty()
+        commitSmartOrFirstCandidateBeforePunct()
+        showPredictionsActive = false
+
+        if (inputLang != InputLang.BILINGUAL_CN_EN) {
+            lastAutoSmartDotUptimeMs = 0L
+            lastDismissedSmartDotUptimeMs = 0L
+            commitDirectText(".", bypassAutoSpace = true)
+            refreshCandidates(updateEditorComposing = false)
+            return
+        }
+
+        if (!prefs.smartHalfWidthPeriod) {
+            lastAutoSmartDotUptimeMs = 0L
+            lastDismissedSmartDotUptimeMs = 0L
+            commitDirectText("。", bypassAutoSpace = true)
+            refreshCandidates(updateEditorComposing = false)
+            return
+        }
+
+        val ic = currentInputConnection
+        val now = SystemClock.uptimeMillis()
+
+        // Escape Hatch 1: Tapping `。` a second time within 1.8s flips the just-emitted auto `.` back into `。`
+        if (!hadComposing && ic != null && lastAutoSmartDotUptimeMs > 0L && (now - lastAutoSmartDotUptimeMs) in 1L..1800L) {
+            val prev1 = runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty()
+            if (prev1 == ".") {
+                lastAutoSmartDotUptimeMs = 0L
+                lastDismissedSmartDotUptimeMs = 0L
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText("。", 1)
+                ic.endBatchEdit()
+                refreshCandidates(updateEditorComposing = false)
+                return
+            }
+        }
+
+        // Escape Hatch 2: Deleting an auto `.` with Backspace and re-tapping `。` within 3s outputs `。` directly
+        if (!hadComposing && lastDismissedSmartDotUptimeMs > 0L && (now - lastDismissedSmartDotUptimeMs) in 1L..3000L) {
+            lastAutoSmartDotUptimeMs = 0L
+            lastDismissedSmartDotUptimeMs = 0L
+            commitDirectText("。", bypassAutoSpace = true)
+            refreshCandidates(updateEditorComposing = false)
+            return
+        }
+
+        val useHalfDot = ic != null && shouldAutoOutputHalfWidthDot(ic)
+        if (useHalfDot) {
+            commitDirectText(".", bypassAutoSpace = true)
+            lastAutoSmartDotUptimeMs = SystemClock.uptimeMillis()
+            lastDismissedSmartDotUptimeMs = 0L
+        } else {
+            lastAutoSmartDotUptimeMs = 0L
+            lastDismissedSmartDotUptimeMs = 0L
+            commitDirectText("。", bypassAutoSpace = true)
+        }
+        refreshCandidates(updateEditorComposing = false)
     }
 
     private fun onEnterPressed() {
