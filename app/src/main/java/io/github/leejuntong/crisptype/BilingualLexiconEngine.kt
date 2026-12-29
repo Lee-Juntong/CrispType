@@ -2069,7 +2069,7 @@ class BilingualLexiconEngine(private val context: Context) {
                 if (dist > 1.10f && item.weight < 12_000) continue
 
                 val firstCharBonus = if (item.lower[0] == lower[0]) 18_000 else -14_000
-                val lastCharBonus = if (item.lower.last() == lower[lower.length - 1]) 7_000 else 0
+                val lastCharBonus = if (item.lower.last() == lower.last()) 7_000 else 0
                 val sameLenBonus = if (len == qLen) 18_000 else 0
                 val freqBonus = min(item.weight, 95_000)
                 val editPenalty = (dist * 82_000f).toInt()

@@ -12741,6 +12741,7 @@ realise	realise	24506
 fluids	fluids	24504
 conveniently	conveniently	24502
 lick	lick	24500
+chatgpt	ChatGPT	24500
 vanessa	vanessa	24498
 gov	gov	24496
 stealth	stealth	24494
@@ -12991,6 +12992,9 @@ jf	jf	24006
 intrusion	intrusion	24004
 sickness	sickness	24002
 guiana	guiana	24000
+gemini	Gemini	24000
+deepseek	DeepSeek	24000
+exusiai	Exusiai	24000
 underneath	underneath	23998
 prohibit	prohibit	23996
 metabolic	metabolic	23994
@@ -13166,7 +13170,6 @@ remembering	remembering	23656
 boca	boca	23654
 exodus	exodus	23652
 compartment	compartment	23650
-gemini	gemini	23648
 kinky	kinky	23646
 brittany	brittany	23644
 dove	dove	23642
@@ -13241,6 +13244,7 @@ sanitation	sanitation	23506
 americana	americana	23504
 swivel	swivel	23502
 ally	ally	23500
+openai	OpenAI	23500
 dissolved	dissolved	23498
 cleanliness	cleanliness	23496
 complexes	complexes	23494
@@ -13491,6 +13495,7 @@ cairns	cairns	23006
 institut	institut	23004
 premise	premise	23002
 epidemic	epidemic	23000
+arknights	Arknights	23000
 prima	prima	22998
 condoms	condoms	22996
 rite	rite	22994
@@ -13741,6 +13746,7 @@ seismic	seismic	22506
 exposures	exposures	22504
 baccarat	baccarat	22502
 boone	boone	22500
+copilot	Copilot	22500
 substituted	substituted	22498
 horde	horde	22496
 paperwork	paperwork	22494
@@ -14241,6 +14247,7 @@ behold	behold	21506
 amherst	amherst	21504
 alteration	alteration	21502
 hotspots	hotspots	21500
+labubu	Labubu	21500
 trainee	trainee	21498
 nielsen	nielsen	21496
 podcasting	podcasting	21494
@@ -14490,6 +14497,11 @@ inuyasha	inuyasha	21006
 nominees	nominees	21004
 warmer	warmer	21002
 cuz	cuz	21000
+anthropic	Anthropic	21000
+ollama	Ollama	21000
+siliconflow	SiliconFlow	21000
+groq	Groq	21000
+harmonyos	HarmonyOS	21000
 viewsonic	viewsonic	20998
 dryers	dryers	20996
 calf	calf	20994
@@ -14740,6 +14752,14 @@ softcover	softcover	20506
 gavin	gavin	20504
 illuminated	illuminated	20502
 realtime	realtime	20500
+rag	RAG	20500
+vllm	vLLM	20500
+lora	LoRA	20500
+mcp	MCP	20500
+oneui	OneUI	20500
+coloros	ColorOS	20500
+originos	OriginOS	20500
+magicos	MagicOS	20500
 lasts	lasts	20498
 gloucestershire	gloucestershire	20496
 electrons	electrons	20494
@@ -14990,6 +15010,7 @@ elders	elders	20006
 interpreters	interpreters	20004
 supporter	supporter	20002
 acknowledgements	acknowledgements	20000
+gguf	GGUF	20000
 klaus	klaus	19998
 tnt	tnt	19996
 skincare	skincare	19994
@@ -15798,7 +15819,6 @@ cass	cass	18390
 sealing	sealing	18388
 topped	topped	18386
 adhesives	adhesives	18384
-rag	rag	18382
 despair	despair	18380
 inventories	inventories	18378
 fore	fore	18376

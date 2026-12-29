@@ -463,8 +463,8 @@ class ImePrefs(private val context: Context) {
     }
 
     var autoSpaceCnEn: Boolean
-        get() = prefs.getBoolean("auto_space_cn_en", true)
-        set(v) = prefs.edit().putBoolean("auto_space_cn_en", v).apply()
+        get() = prefs.getBoolean("auto_space_cn_en_v2", false)
+        set(v) = prefs.edit().putBoolean("auto_space_cn_en_v2", v).apply()
 
     var doubleSpacePeriod: Boolean
         get() = prefs.getBoolean("double_space_period", true)

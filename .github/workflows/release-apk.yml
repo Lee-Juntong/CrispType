@@ -1,12 +1,6 @@
-name: Build & Publish CrispType Android APK Release (v1.2.0)
+name: Build & Publish CrispType Android APK Release (v1.8.0)
 
 on:
-  push:
-    branches:
-      - main
-      - master
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -22,13 +16,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Compile 190,017-entry permissive (MIT / Apache-2.0) bilingual lexicons
+      - name: Materialize Exusiai-halo adaptive launcher icons & permissive bilingual lexicons
         run: |
           set -euo pipefail
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q --user pillow || python3 -m pip install -q --break-system-packages pillow
+          python3 scripts/materialize_v173_assets.py
           if [ ! -s "app/src/main/assets/cn_lexicon.tsv" ] || [ ! -s "app/src/main/assets/en_lexicon.tsv" ]; then
             python3 scripts/build_permissive_lexicons.py
           fi
-          ls -lh app/src/main/assets/
+          ls -lh app/src/main/assets/ app/src/main/res/drawable-xxhdpi/
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -36,7 +32,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build, Align & Sign CrispType arm64-v8a Release APK (v1.2.0)
+      - name: Build, Align & Sign CrispType arm64-v8a Release APK (v1.8.0)
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -67,8 +63,8 @@ jobs:
             -A app/src/main/assets \
             --min-sdk-version 26 \
             --target-sdk-version 34 \
-            --version-code 120 \
-            --version-name "1.2.0" \
+            --version-code 180 \
+            --version-name "1.8.0" \
             /tmp/build/res.zip
 
           R_JAVA=$(find /tmp/build/gen -name "R.java")
@@ -131,7 +127,7 @@ jobs:
               -dname "CN=CrispType, OU=OpenSource, O=Lee-Juntong, C=SG"
           fi
 
-          FINAL_APK="CrispType-android-arm64-v1.2.0.apk"
+          FINAL_APK="CrispType-android-arm64-v1.8.0.apk"
           apksigner sign \
             --ks /tmp/build/release.jks \
             --ks-key-alias "$KS_ALIAS" \
@@ -150,23 +146,24 @@ jobs:
       - name: Upload APK Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CrispType-android-arm64-v1.2.0
-          path: CrispType-android-arm64-v1.2.0.apk
+          name: CrispType-android-arm64-v1.8.0
+          path: CrispType-android-arm64-v1.8.0.apk
 
-      - name: Publish GitHub Release v1.2.0 with APK
+      - name: Publish GitHub Release v1.8.0 with APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.2.0"
+          TAG="v1.8.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" CrispType-android-arm64-v1.2.0.apk --clobber
+            gh release upload "$TAG" CrispType-android-arm64-v1.8.0.apk --clobber
           else
-            gh release create "$TAG" CrispType-android-arm64-v1.2.0.apk \
-              --title "轻言 CrispType v1.2.0 (HyperOS Minimalist UI · Smart Lazy-Memory & MITNC-1.1)" \
-              --notes "### 轻言 CrispType v1.2.0 · 小米 HyperOS 1:1 极简风与全机型动态省运存双语输入法
+            gh release create "$TAG" CrispType-android-arm64-v1.8.0.apk \
+              --title "轻言 CrispType v1.8.0 (Universal Android 8-16 · 70% One-Handed · English Spellcheck · Hotword Sync)" \
+              --notes "### 轻言 CrispType v1.8.0 · 全安卓机型适配、70% 紧凑贴边单手模式、英文错词矫正与双引擎热词同步
 
-          - **许可证**：[\`MITNC-1.1\`](LICENSE) (\`LicenseRef-MITNC-1.1\`)，内置词库 100% 基于 MIT / Apache-2.0 宽松词源（零 GPL 传染），同时支持 App 内一键直连在线导入雾凇 (\`rime-ice\`) 22万+ 完整词库并实时热重载。
-          - **HyperOS 1:1 浅灰极简视觉 (\`HyperOsKeyCapView\`)**：\`#EFF1F5\` 磨砂底板 + \`#FFFFFF\` 微立体键帽、全键位顶栏副符号上滑直出、绝对居中矢量空心圆中文句号 \`。\`、底角外侧 \`22dp\` 大圆角贴合手机 R 角。
-          - **零常驻负担动态运存离线语音**：录音同步懒预热 + 3 分钟闲置自动释放 + \`onTrimMemory\` 系统级瞬时回收；支持 229MB \`SenseVoiceSmall INT8\` 旗舰中英双语版与 79MB \`Paraformer-Small\` 轻量版双档位下载。
-          - **三级去停顿与去语气助词管线**：1.9s 思考停顿静音桥接 + \`0.1ms\` 上下文多义口癖消歧（区分语气词“那个/就是说”与指代词“把那个/这就是”）+ 可选端侧 \`Qwen3.5-0.8B\` 零思考延迟防幻觉润色。"
+          - **全安卓 Android 8.0–16 通用适配**：动态适配全面屏手势导航、Android 15/16 Edge-to-Edge、三键导航栏与屏幕底角曲率（兼容 Pixel/原生 Android、Samsung One UI、ColorOS/一加、OriginOS、MagicOS、HarmonyOS/EMUI 与 HyperOS），内置多芯片平台智能机型推荐。
+          - **70% 紧凑贴边单手模式**：左右横滑进入单手模式后进一步向拇指侧收拢至约 70% 宽度（30% 侧边恢复区最高扩展至 165dp，外侧 1.5dp 超窄贴边、0.90x 键帽字号与 0.94x 紧凑高度）。
+          - **英文拼写纠错 + 全半角标点联动**：支持加权 Damerau-Levenshtein 邻键/换位/漏打纠错与高频错词表（在默认的「英·单字」直出模式与「英·词语」模式下均可实时提示正确候选词），切到英文模式后全键盘与符号面板自动切换为半角标点。
+          - **全句高准度 + 预热低延迟离线语音**：支持 79MB 至 2.24GB（FireRedASR2-AED 1.46GB / Qwen3-ASR 1.7B 2.24GB）共 7 档端侧离线模型，键盘唤起异步预热驻留、185ms 空格长按极速收音、整句连贯解码防碎片化。
+          - **四层现代热词同步与能天使光环图标**：补齐全部 413 个标准拼音音节，支持一键在线同步最新热词、免拼音自造热词与语音识别同音热词自动纠偏，换新能天使光环立体键帽应用图标。"
           fi

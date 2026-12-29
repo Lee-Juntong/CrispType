@@ -388,6 +388,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             }
         }
         isCursorSelectActive = false
+        LocalInputStats.resetTypingBoundary()
 
         val inputClass = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         val targetMode = when (inputClass) {
@@ -425,6 +426,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         showPredictionsActive = false
         isSpaceHoldDictating = false
         isCursorSelectActive = false
+        LocalInputStats.resetTypingBoundary()
         super.onFinishInputView(finishingInput)
     }
 
@@ -2505,6 +2507,13 @@ class CrispTypeInputMethodService : InputMethodService() {
             }
         }
 
+        override fun onVoiceStats(cleanText: String, audioDurationMs: Long, usedExternalCloud: Boolean) {
+            val out = maybeTraditional(cleanText)
+            if (out.isNotEmpty()) {
+                LocalInputStats.recordVoiceCommit(this@CrispTypeInputMethodService, out, audioDurationMs, usedExternalCloud)
+            }
+        }
+
         override fun onResult(cleanText: String, rawText: String, latencyMs: Long) {
             mainHandler.post {
                 val ic = currentInputConnection
@@ -2526,7 +2535,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                     } else {
                         isVoiceStreamingComposing = false
                         voiceAutoPrefixSpace = ""
-                        commitDirectText(outText)
+                        commitDirectText(outText, fromVoice = true)
                     }
                     lastStreamedEditorText = ""
                     lastStreamedCleanPreview = ""
@@ -2597,7 +2606,10 @@ class CrispTypeInputMethodService : InputMethodService() {
             override fun onPartialResult(partialCleanText: String, partialRawText: String) =
                 voiceCallback.onPartialResult(partialCleanText, partialRawText)
 
-            override fun onResult(cleanText: String, rawText: String, latencyMs: Long) {
+            override fun onVoiceStats(cleanText: String, audioDurationMs: Long, usedExternalCloud: Boolean) =
+                voiceCallback.onVoiceStats(cleanText, audioDurationMs, usedExternalCloud)
+
+        override fun onResult(cleanText: String, rawText: String, latencyMs: Long) {
                 voiceCallback.onResult(cleanText, rawText, latencyMs)
                 if (autoReturnToKeyboard) {
                     mainHandler.post {
@@ -2757,12 +2769,14 @@ class CrispTypeInputMethodService : InputMethodService() {
                                         if (conn != null) {
                                             conn.beginBatchEdit()
                                             try {
+                                                val trailingSpace = if (hasTrailingSingleSpace) " " else ""
                                                 conn.deleteSurroundingText(replaceCharsCount, 0)
-                                                conn.commitText("$chosen ", 1)
+                                                conn.commitText("$chosen$trailingSpace", 1)
                                             } finally {
                                                 conn.endBatchEdit()
                                             }
                                         }
+                                        LocalInputStats.recordSpellReplacement(this@CrispTypeInputMethodService, token, chosen, hasTrailingSingleSpace)
                                         if (prefs.userLearning) {
                                             lexicon.recordSelection(token.lowercase(), token.lowercase(), null, chosen)
                                         }
@@ -2942,6 +2956,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             if (remain.isNotEmpty()) composingBuffer.append(remain)
         }
 
+        LocalInputStats.recordTypingCommit(this, finalDisplayWord, forceEndWordBoundary = remain.isEmpty())
         lastCommittedWord = cand.text.trim()
         lastSpaceCommitUptimeMs = 0L
 
@@ -2957,7 +2972,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         refreshCandidates(updateEditorComposing = false)
     }
 
-    private fun commitDirectText(text: String, bypassAutoSpace: Boolean = false) {
+    private fun commitDirectText(text: String, bypassAutoSpace: Boolean = false, fromVoice: Boolean = false) {
         if (text.isEmpty()) return
         val ic = currentInputConnection ?: return
         val prefixSpace = if (!bypassAutoSpace) resolveLeadingAutoSpace(ic, text[0]) else ""
@@ -2967,6 +2982,9 @@ class CrispTypeInputMethodService : InputMethodService() {
         voiceAutoPrefixSpace = ""
         // Single atomic commitText replaces any active composing span without momentarily emptying the editor!
         ic.commitText(prefixSpace + text, 1)
+        if (!fromVoice) {
+            LocalInputStats.recordTypingCommit(this, text)
+        }
         val trimmed = text.trim()
         if (trimmed.isNotEmpty()) {
             lastCommittedWord = trimmed
@@ -3046,6 +3064,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
 
         showPredictionsActive = false
+        LocalInputStats.resetTypingBoundary()
         ic.commitText(" ", 1)
         lastSpaceCommitUptimeMs = now
         refreshCandidates(updateEditorComposing = false)
@@ -3066,6 +3085,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             }
         } else {
             showPredictionsActive = false
+            LocalInputStats.resetTypingBoundary()
             val ic = currentInputConnection ?: return
             val selected = ic.getSelectedText(0)
             if (!selected.isNullOrEmpty()) ic.commitText("", 1)
@@ -3082,6 +3102,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             if (!wasPureEn) return
         }
         showPredictionsActive = false
+        LocalInputStats.resetTypingBoundary()
         refreshCandidates(updateEditorComposing = false)
 
         val ic = currentInputConnection ?: return

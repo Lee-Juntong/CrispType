@@ -65,6 +65,7 @@ class SherpaVoiceEngine(private val context: Context) {
         fun onAudioLevel(rmsDb: Float, elapsedSec: Float)
         fun onProcessingStage(stageLabel: String)
         fun onPartialResult(partialCleanText: String, partialRawText: String) {}
+        fun onVoiceStats(cleanText: String, audioDurationMs: Long, usedExternalCloud: Boolean) {}
         fun onResult(cleanText: String, rawText: String, latencyMs: Long)
         fun onError(message: String)
     }
@@ -1008,6 +1009,8 @@ class SherpaVoiceEngine(private val context: Context) {
                                 smartSkipShort = prefs.tier3SmartSkipShort
                             )
                         }
+                        val cloudAudioMs = (allSamples.size * 1000L / 16000L).coerceAtLeast(600L)
+                        listener.onVoiceStats(finalCloud, cloudAudioMs, usedExternalCloud = true)
                         listener.onResult(finalCloud, cloudRes.text, System.currentTimeMillis() - t0)
                         return@execute
                     }
@@ -1088,6 +1091,9 @@ class SherpaVoiceEngine(private val context: Context) {
                 }
 
                 val totalMs = System.currentTimeMillis() - t0
+                val localAudioMs = (allSamples.size * 1000L / 16000L).coerceAtLeast(600L)
+                val remotePolish = prefs.tier3SlmEnabled && !LocalInputStats.isLoopbackUrl(prefs.tier3EndpointUrl)
+                listener.onVoiceStats(finalOut, localAudioMs, usedExternalCloud = remotePolish)
                 listener.onResult(finalOut, rawMergedText, totalMs)
             } catch (e: Throwable) {
                 listener.onError("语音识别异常: ${e.message}")

@@ -1,16 +1,105 @@
 {
   "vm_cpu": "Intel Xeon 6985P-C (2 vCPU, AVX512)",
-  "bundled_permissive_lexicon_entries": {
-    "cn_entries": 165000,
-    "en_entries": 25017,
-    "total": 190017,
-    "sources": ["Android AOSP PinyinIME (Apache-2.0)", "mozillazg/pinyin-data & phrase-pinyin-data (MIT)", "google-10000-english (MIT)", "dwyl/english-words (Unlicense)"]
-  },
-  "slm_2026_tier3_benchmark": {
-    "models_tested": [
-      {"model": "MNN-Pocket-0.3B-Instruct-Q4_1.gguf", "release": "2026-11", "size_mb": 183.0, "verdict": "Too small for zero-shot disfluency editing"},
-      {"model": "Qwen3-0.6B-Q4_K_M.gguf", "release": "2025-04", "size_mb": 378.3, "verdict": "Fast non-thinking option (enable_thinking=false)"},
-      {"model": "Qwen3.5-0.8B-Q4_K_M.gguf", "release": "2026-03", "size_mb": 507.8, "verdict": "Recommended default Tier-3 preset (0 question-answering hallucinations, supports --sleep-idle-seconds 180)"}
+  "rime_ice_lexicon_entries": 2076255,
+  "librime_benchmark": {
+    "deploy_time_sec": 69.4,
+    "queries": [
+      {
+        "input": "wojintianzai",
+        "latency_ms": 40.04,
+        "preedit": "wo jin tian zai",
+        "candidates": [
+          "我今天在",
+          "我今天",
+          "握紧",
+          "我竟",
+          "我今"
+        ]
+      },
+      {
+        "input": "xiaomi",
+        "latency_ms": 0.408,
+        "preedit": "xiaomi",
+        "candidates": [
+          "小米 14 Pro",
+          "小米",
+          "消弭",
+          "小秘",
+          "小咪"
+        ]
+      },
+      {
+        "input": "zhongyingwenhunshu",
+        "latency_ms": 26.654,
+        "preedit": "zhong ying wen hun shu",
+        "candidates": [
+          "中英文混输",
+          "中英文",
+          "中英",
+          "踪影",
+          "中赢"
+        ]
+      },
+      {
+        "input": "yuyinzhuanwenzi",
+        "latency_ms": 9.87,
+        "preedit": "yu yin zhuan wen zi",
+        "candidates": [
+          "语音转文字",
+          "语音",
+          "余音",
+          "育婴",
+          "鱼鹰"
+        ]
+      },
+      {
+        "input": "zongshibaocuo",
+        "latency_ms": 6.619,
+        "preedit": "zong shi bao cuo",
+        "candidates": [
+          "总是报错",
+          "中石堡",
+          "总是把",
+          "总是",
+          "重视"
+        ]
+      },
+      {
+        "input": "rengongzhineng",
+        "latency_ms": 5.478,
+        "preedit": "ren gong zhi neng",
+        "candidates": [
+          "人工智能",
+          "任公子",
+          "人工",
+          "人",
+          "任"
+        ]
+      },
+      {
+        "input": "apiwendang",
+        "latency_ms": 3.366,
+        "preedit": "apiwendang",
+        "candidates": [
+          "API 文档",
+          "啊皮文档",
+          "啊",
+          "😲",
+          "😦"
+        ]
+      },
+      {
+        "input": "hyperos",
+        "latency_ms": 17.765,
+        "preedit": "hyperos",
+        "candidates": [
+          "HyperOS",
+          "或一盆儿柔声",
+          "黄炎培",
+          "喝一瓶",
+          "黄亚平"
+        ]
+      }
     ]
   },
   "voice_disfluency_benchmark": {
@@ -18,43 +107,123 @@
     "cases": [
       {
         "id": "test_01_bilingual_fillers",
+        "scenario": "中英混输 + 句首/句中语气废词 (呃/那个/嗯/就是说) + ITN",
         "duration_sec": 12.85,
+        "naive_vad_segments": 4,
+        "merged_vad_segments": 1,
+        "pauses_merged_count": 3,
+        "dead_air_trimmed_sec": 1.12,
         "baseline_raw_text": "呃，那个我今天在get up上看了一个开源的安卓输入法项目。 あ。 就是说。 嗯，准备今天晚上deploy到我的小米14pro上面去试一下。",
+        "baseline_ms": 4362.9,
+        "tier1_merged_raw": "呃，那个我今天在get up上看了一个开源的安卓输入法项目。呃，就是说嗯准备今天晚上deploy到我的小米14pro上面去试一下。",
         "tier1_asr_ms": 2673.7,
         "tier1_rtf": 0.2081,
-        "tier2_v2_clean_text": "我今天在 GitHub 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14pro 上面去试一下。"
+        "tier2_clean_text": "那个我今天在 get up 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14 pro 上面去试一下。",
+        "tier2_filter_ms": 66.524,
+        "qwen25_0.5b_text": "我今天在 get up 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14 pro 上面去试一下。",
+        "qwen25_0.5b_ms": 20170.2,
+        "qwen25_0.5b_guard_fallback": false,
+        "qwen25_1.5b_text": "我今天在 get up 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14 pro 上面去试一下。",
+        "qwen25_1.5b_ms": 41640.8,
+        "qwen25_1.5b_guard_fallback": false,
+        "tier2_v2_clean_text": "我今天在 GitHub 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14pro 上面去试一下。",
+        "tier2_v2_filter_ms": 75.382
       },
       {
         "id": "test_02_polysemous_disambiguation",
+        "scenario": "多义词消歧 (删语气词“那个/就是说” vs 保留指代“把那个/这就是”) + 口吃去重 (我我我)",
         "duration_sec": 12.55,
+        "naive_vad_segments": 4,
+        "merged_vad_segments": 1,
+        "pauses_merged_count": 3,
+        "dead_air_trimmed_sec": 1.03,
         "baseline_raw_text": "うん。 我我我觉得吧呃。 那个你可以先把那个配置文件和API文档发给我。 就是说呃这就是我们目前最需要的东西。",
+        "baseline_ms": 3742.8,
+        "tier1_merged_raw": "嗯，我我我觉得吧呃那个你可以先把那个配置文件和API文档发给我。就是说呃这就是我们目前最需要的东西。",
         "tier1_asr_ms": 2721.0,
         "tier1_rtf": 0.2168,
-        "tier2_v2_clean_text": "我觉得，你可以先把那个配置文件和 API 文档发给我。这就是我们目前最需要的东西。"
+        "tier2_clean_text": "我觉得吧呃那个你可以先把那个配置文件和 API 文档发给我。这就是我们目前最需要的东西。",
+        "tier2_filter_ms": 0.553,
+        "qwen25_0.5b_text": "我觉得吧呃那个你可以先把那个配置文件和 API 文档发给我。这就是我们目前最需要的东西。",
+        "qwen25_0.5b_ms": 14730.4,
+        "qwen25_0.5b_guard_fallback": true,
+        "qwen25_1.5b_text": "我觉得，你可以先把配置文件和 API 文档发给我。这就是我们目前最需要的东西。",
+        "qwen25_1.5b_ms": 38192.9,
+        "qwen25_1.5b_guard_fallback": false,
+        "tier2_v2_clean_text": "我觉得，你可以先把那个配置文件和 API 文档发给我。这就是我们目前最需要的东西。",
+        "tier2_v2_filter_ms": 0.142
       },
       {
         "id": "test_03_pause_and_self_correction",
+        "scenario": "口误自我纠正 (“周三，呃不对，周四”) + 双语技术短语",
         "duration_sec": 10.31,
+        "naive_vad_segments": 3,
+        "merged_vad_segments": 1,
+        "pauses_merged_count": 2,
+        "dead_air_trimmed_sec": 1.51,
         "baseline_raw_text": "我们约在周三啊，不对。 周四下午3点开个口 review会议吧。 顺便把那个latency问题也fix掉。",
+        "baseline_ms": 2471.6,
+        "tier1_merged_raw": "我们约在周三啊，不对，周四下午3点开个code review会议吧，顺便把那个latency问题也fix掉。",
         "tier1_asr_ms": 2219.9,
         "tier1_rtf": 0.2153,
-        "tier2_v2_clean_text": "我们约在周四下午 3 点开个 code review 会议吧，顺便把那个 latency 问题也 fix 掉。"
+        "tier2_clean_text": "我们约在周四下午 3 点开个 code review 会议吧，顺便把那个 latency 问题也 fix 掉。",
+        "tier2_filter_ms": 0.468,
+        "qwen25_0.5b_text": "我们约在周四下午 3 点开个 code review 会议吧，顺便把那个 latency 问题也 fix 掉。",
+        "qwen25_0.5b_ms": 17952.6,
+        "qwen25_0.5b_guard_fallback": false,
+        "qwen25_1.5b_text": "我们约在周四下午 3 点开个 code review 会议吧，顺便把那个 latency 问题也 fix 掉。",
+        "qwen25_1.5b_ms": 28872.0,
+        "qwen25_1.5b_guard_fallback": false,
+        "tier2_v2_clean_text": "我们约在周四下午 3 点开个 code review 会议吧，顺便把那个 latency 问题也 fix 掉。",
+        "tier2_v2_filter_ms": 0.118
       },
       {
         "id": "test_04_question_anti_hallucination",
+        "scenario": "口述技术提问反幻觉测试 (严禁LLM回答Docker报错问题) + 中英双语语气词 (呃/uh/嗯)",
         "duration_sec": 11.48,
+        "naive_vad_segments": 3,
+        "merged_vad_segments": 1,
+        "pauses_merged_count": 2,
+        "dead_air_trimmed_sec": 1.25,
         "baseline_raw_text": "呃，我想问一下呃。 为什么这个doc container在build的时候？ 总是报memory limit exceeded的错误。",
+        "baseline_ms": 2691.1,
+        "tier1_merged_raw": "呃，我想问一下，呃，为什么这个dooc container在build的时候总是报memory limit exceeded的错误啊？",
         "tier1_asr_ms": 2425.1,
         "tier1_rtf": 0.2112,
-        "tier2_v2_clean_text": "我想问一下，为什么这个 dooc container 在 build 的时候总是报 memory limit exceeded 的错误？"
+        "tier2_clean_text": "我想问一下，为什么这个 dooc container 在 build 的时候总是报 memory limit exceeded 的错误？",
+        "tier2_filter_ms": 0.445,
+        "qwen25_0.5b_text": "dooc container 在 build 的时候总是报 memory limit exceeded 的错误？",
+        "qwen25_0.5b_ms": 12805.6,
+        "qwen25_0.5b_guard_fallback": false,
+        "qwen25_1.5b_text": "为什么这个 dooc container 在 build 的时候总是报 memory limit exceeded 的错误？",
+        "qwen25_1.5b_ms": 21266.6,
+        "qwen25_1.5b_guard_fallback": false,
+        "tier2_v2_clean_text": "我想问一下，为什么这个 dooc container 在 build 的时候总是报 memory limit exceeded 的错误？",
+        "tier2_v2_filter_ms": 0.095
       },
       {
         "id": "test_05_extreme_long_pause",
+        "scenario": "极端 1.65s 句中思考长停顿压力测试 (传统VAD断句碎裂 vs Tier-1静音桥接合并)",
         "duration_sec": 14.5,
+        "naive_vad_segments": 3,
+        "merged_vad_segments": 2,
+        "pauses_merged_count": 1,
+        "dead_air_trimmed_sec": 0.34,
         "baseline_raw_text": "呃，那个我今天在get up上看了一个开源的安卓输入法项目。 あん。 就是说嗯准备今天晚上deploy到我的小米14pro上面去试一下。",
+        "baseline_ms": 3545.0,
+        "tier1_merged_raw": "呃，那个我今天在get up上看了一个开源的安卓输入法项目。呃，就是说嗯准备今天晚上deploy到我的小米14pro上面去试一下。",
         "tier1_asr_ms": 2775.6,
         "tier1_rtf": 0.1914,
-        "tier2_v2_clean_text": "我今天在 GitHub 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14pro 上面去试一下。"
+        "tier2_clean_text": "那个我今天在 get up 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14 pro 上面去试一下。",
+        "tier2_filter_ms": 6.463,
+        "qwen25_0.5b_text": "我今天在 get up 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14 pro 上面去试一下。",
+        "qwen25_0.5b_ms": 22458.5,
+        "qwen25_0.5b_guard_fallback": false,
+        "qwen25_1.5b_text": "我今天在 get up 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14 pro 上面去试一下。",
+        "qwen25_1.5b_ms": 43488.4,
+        "qwen25_1.5b_guard_fallback": false,
+        "tier2_v2_clean_text": "我今天在 GitHub 上看了一个开源的安卓输入法项目。准备今天晚上 deploy 到我的小米 14pro 上面去试一下。",
+        "tier2_v2_filter_ms": 0.063
       }
     ]
   }

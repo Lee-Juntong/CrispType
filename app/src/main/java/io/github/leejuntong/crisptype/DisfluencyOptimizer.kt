@@ -182,7 +182,7 @@ object DisfluencyOptimizer {
 
     fun cleanTier2(
         rawText: String,
-        autoSpaceCnEn: Boolean = true,
+        autoSpaceCnEn: Boolean = false,
         isStreamingPartial: Boolean = false,
         enabledLangs: Set<String> = ImePrefs.DEFAULT_ASR_LANGS
     ): String {

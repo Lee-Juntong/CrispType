@@ -26,7 +26,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -107,6 +109,59 @@ class MainActivity : Activity() {
     private var slmSummaryValueTv: TextView? = null
     private var slmDrawerContainer: LinearLayout? = null
     private var modelNameInput: EditText? = null
+    private var statsProvenanceBadgeTv: TextView? = null
+    private var statsVoiceCountTv: TextView? = null
+    private var statsVoiceSubTv: TextView? = null
+    private var statsVoiceSpeedTv: TextView? = null
+    private var statsVoiceDurSubTv: TextView? = null
+    private var statsTypingCountTv: TextView? = null
+    private var statsTypingSpeedSubTv: TextView? = null
+    private var statsOnDeviceCountTv: TextView? = null
+    private var statsExternalSubTv: TextView? = null
+    private var statsLangBarView: LanguageShareBarView? = null
+    private var statsLangDetailTv: TextView? = null
+    private var statsFlowVoiceValTv: TextView? = null
+    private var statsFlowPolishValTv: TextView? = null
+
+    private inner class LanguageShareBarView(ctx: Context) : View(ctx) {
+        var cnPct: Int = 0
+        var enPct: Int = 0
+        var hasData: Boolean = false
+
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val cnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val enPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val rect = RectF()
+        private val clipPath = android.graphics.Path()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 4f || h <= 2f) return
+            val r = h / 2f
+            rect.set(0f, 0f, w, h)
+            trackPaint.color = cTrackBg
+            canvas.drawRoundRect(rect, r, r, trackPaint)
+            if (!hasData) return
+
+            clipPath.reset()
+            clipPath.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW)
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
+            cnPaint.color = cAccent
+            enPaint.color = Color.parseColor(if (isDark) "#22D3EE" else "#06B6D4")
+
+            val cnW = (w * (cnPct.coerceIn(0, 100) / 100f))
+            if (cnW > 0f) {
+                canvas.drawRect(0f, 0f, cnW, h, cnPaint)
+            }
+            if (cnW < w) {
+                canvas.drawRect(cnW, 0f, w, h, enPaint)
+            }
+            canvas.restoreToCount(save)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         runCatching { requestWindowFeature(Window.FEATURE_NO_TITLE) }
@@ -352,7 +407,7 @@ class MainActivity : Activity() {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
         titleRow.addView(TextView(this).apply {
-            text = "v1.7.3"
+            text = "v1.8.0"
             setTextColor(cAccent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -365,7 +420,7 @@ class MainActivity : Activity() {
         })
         heroTextCol.addView(titleRow)
         heroTextCol.addView(TextView(this).apply {
-            text = "简洁双语输入与本地语音键盘"
+            text = "端侧优先 · 数据去向透明的双语与离线语音输入法"
             setTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(3f), 0, 0)
@@ -429,7 +484,7 @@ class MainActivity : Activity() {
             setPadding(dp(14f), dp(14f), dp(14f), dp(14f))
         }
         testCard.addView(EditText(this).apply {
-            hint = "在此处试打中英文或长按空格体验语音输入…"
+            hint = "在此处试打中英文或长按空格体验语音输入，下方本地统计将实时跳动…"
             setTextColor(cTextPrimary)
             setHintTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -437,8 +492,19 @@ class MainActivity : Activity() {
             gravity = Gravity.TOP or Gravity.START
             background = roundedShape(cTrackBg, 14f)
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    mainHandler.postDelayed({ refreshLocalStatsCard() }, 90L)
+                }
+            })
         })
         root.addView(testCard)
+
+        // 3.5 Section: 本地输入统计与数据去向透明看板
+        root.addView(makeSectionHeader("本地输入统计与数据去向"))
+        root.addView(buildLocalStatsAndPrivacyCard())
 
         // 4. Section: 英文单字/词语双模式、全面屏布局与智能纠错
         root.addView(makeSectionHeader("键盘与输入偏好"))
@@ -553,7 +619,7 @@ class MainActivity : Activity() {
 
         kbCard.addView(makeSwitchItem(
             title = "中英之间自动加空格",
-            subtitle = "在中文与英文字母、数字交界处自动添加空格",
+            subtitle = "默认关闭；开启后在中文与英文字母、数字交界处自动插入空格",
             initial = prefs.autoSpaceCnEn
         ) { prefs.autoSpaceCnEn = it })
         kbCard.addView(makeInsetDivider())
@@ -1500,6 +1566,7 @@ class MainActivity : Activity() {
             )
             hwTierBadgeTv?.text = hw.tierBadge
             hwAdviceTv?.text = hw.adviceSummary
+            refreshLocalStatsCard()
 
             refreshLanguageChipStyles()
 
@@ -1514,7 +1581,7 @@ class MainActivity : Activity() {
                 enabled && isCurrent -> {
                     statusDotView?.background = roundedShape(cSuccess, 100f)
                     imeHeadlineTv?.text = "轻言 CrispType 已启用"
-                    imeSubtitleTv?.text = "当前默认输入法 · 版本 1.7.3"
+                    imeSubtitleTv?.text = "当前默认输入法 · 版本 1.8.0"
                 }
                 enabled -> {
                     statusDotView?.background = roundedShape(cAccent, 100f)
@@ -1611,6 +1678,263 @@ class MainActivity : Activity() {
 
             val openArrow = if (slmDrawerContainer?.visibility == View.VISIBLE) "收起" else "展开 ›"
             slmSummaryValueTv?.text = if (prefs.tier3SlmEnabled) "${prefs.tier3ModelName} · $openArrow" else "未启用 · $openArrow"
+        }
+    }
+
+    private fun buildLocalStatsAndPrivacyCard(): View {
+        val card = makeGroupCard()
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(15f), dp(16f), dp(15f))
+        }
+
+        val headRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), 0, dp(2f), dp(12f))
+        }
+        headRow.addView(TextView(this).apply {
+            text = "端侧处理与本地统计"
+            setTextColor(cTextPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        statsProvenanceBadgeTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(9f), dp(3.5f), dp(9f), dp(3.5f))
+        }
+        headRow.addView(statsProvenanceBadgeTv)
+        inner.addView(headRow)
+
+        fun makeStatTile(label: String): Triple<LinearLayout, TextView, TextView> {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedShape(cTrackBg, 14f)
+                setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            tile.addView(TextView(this).apply {
+                text = label
+                setTextColor(cTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            })
+            val bigVal = TextView(this).apply {
+                setTextColor(cTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(0, dp(3f), 0, dp(2f))
+            }
+            val subVal = TextView(this).apply {
+                setTextColor(cTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            }
+            tile.addView(bigVal)
+            tile.addView(subVal)
+            return Triple(tile, bigVal, subVal)
+        }
+
+        val gridRow1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) }
+        }
+        val (vTile, vCount, vSub) = makeStatTile("语音输入")
+        (vTile.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8f)
+        statsVoiceCountTv = vCount
+        statsVoiceSubTv = vSub
+
+        val (vsTile, vsSpeed, vsSub) = makeStatTile("语音平均速度")
+        statsVoiceSpeedTv = vsSpeed
+        statsVoiceDurSubTv = vsSub
+        gridRow1.addView(vTile)
+        gridRow1.addView(vsTile)
+        inner.addView(gridRow1)
+
+        val gridRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14f) }
+        }
+        val (tTile, tCount, tSub) = makeStatTile("键盘打字")
+        (tTile.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8f)
+        statsTypingCountTv = tCount
+        statsTypingSpeedSubTv = tSub
+
+        val (dTile, dCount, dSub) = makeStatTile("本机端侧完成")
+        statsOnDeviceCountTv = dCount
+        statsExternalSubTv = dSub
+        gridRow2.addView(tTile)
+        gridRow2.addView(dTile)
+        inner.addView(gridRow2)
+
+        // Bilingual Language Share Bar
+        val langTitleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), 0, dp(2f), dp(6f))
+        }
+        langTitleRow.addView(TextView(this).apply {
+            text = "中英输入占比"
+            setTextColor(cTextPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        langTitleRow.addView(TextView(this).apply {
+            text = "仅统计于本机沙箱"
+            setTextColor(cTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        })
+        inner.addView(langTitleRow)
+
+        statsLangBarView = LanguageShareBarView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(9f))
+        }
+        inner.addView(statsLangBarView)
+
+        statsLangDetailTv = TextView(this).apply {
+            setTextColor(cTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(2f), dp(6f), dp(2f), dp(12f))
+        }
+        inner.addView(statsLangDetailTv)
+
+        inner.addView(makeInsetDivider(noHorizontalPad = true))
+
+        // Transparent Data Flow Ledger
+        inner.addView(TextView(this).apply {
+            text = "数据去向实时清单"
+            setTextColor(cTextPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(2f), dp(12f), dp(2f), dp(6f))
+        })
+
+        fun makeFlowRow(label: String, initialValue: String): TextView {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2f), dp(4f), dp(2f), dp(4f))
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                setTextColor(cTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                layoutParams = LinearLayout.LayoutParams(dp(96f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            val valTv = TextView(this).apply {
+                text = initialValue
+                setTextColor(cTextPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(valTv)
+            inner.addView(row)
+            return valTv
+        }
+
+        makeFlowRow("打字与词频", "100% 留存本机沙箱，0 字节联网外发")
+        statsFlowVoiceValTv = makeFlowRow("语音音频流", "100% 本机离线推理，无任何音频外发")
+        statsFlowPolishValTv = makeFlowRow("润色与词库", "本机规则净音；词表与模型仅从公开源单向下载")
+
+        val footRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, 0)
+        }
+        footRow.addView(makeSmallCapsuleButton("清空本地统计", filled = false) {
+            LocalInputStats.clearAll(this)
+            refreshLocalStatsCard()
+            Toast.makeText(this, "已清空本地输入统计记录", Toast.LENGTH_SHORT).show()
+        })
+        inner.addView(footRow)
+
+        card.addView(inner)
+        return card
+    }
+
+    private fun refreshLocalStatsCard() {
+        val snap = LocalInputStats.readSnapshot(this)
+        val cloudVoiceActive = prefs.cloudAsrEnabled && prefs.cloudAsrApiKey.isNotBlank()
+        val remotePolishActive = prefs.tier3SlmEnabled && !LocalInputStats.isLoopbackUrl(prefs.tier3EndpointUrl)
+
+        if (snap.externalApiUnits == 0L && !cloudVoiceActive && !remotePolishActive) {
+            statsProvenanceBadgeTv?.text = "100% 本机处理 · 0 字外发"
+            statsProvenanceBadgeTv?.setTextColor(cSuccess)
+            statsProvenanceBadgeTv?.background = roundedShape(cSuccessSoft, 100f)
+        } else {
+            statsProvenanceBadgeTv?.text = "本机 ${snap.onDeviceSharePct}% · 自配接口 ${100 - snap.onDeviceSharePct}%"
+            statsProvenanceBadgeTv?.setTextColor(cAccent)
+            statsProvenanceBadgeTv?.background = roundedShape(cAccentSoft, 100f)
+        }
+
+        statsVoiceCountTv?.text = String.format("%,d 字", snap.voiceUnits)
+        statsVoiceSubTv?.text = if (snap.voiceSessions > 0L) {
+            String.format("累计 %,d 次语音收音", snap.voiceSessions)
+        } else {
+            "长按空格即可离线听写"
+        }
+
+        statsVoiceSpeedTv?.text = if (snap.voiceSpeedPerMin > 0) "${snap.voiceSpeedPerMin} 字/分" else "— 字/分"
+        statsVoiceDurSubTv?.text = if (snap.voiceDurationMs > 0L) {
+            "累计收音 ${LocalInputStats.formatDurationBrief(snap.voiceDurationMs)}"
+        } else {
+            "说话后自动测算语速"
+        }
+
+        statsTypingCountTv?.text = String.format("%,d 字", snap.typingUnits)
+        statsTypingSpeedSubTv?.text = if (snap.typingSpeedPerMin > 0) {
+            "活跃均速 ${snap.typingSpeedPerMin} 字/分"
+        } else {
+            "打字后自动测算均速"
+        }
+
+        statsOnDeviceCountTv?.text = String.format("%,d 字", snap.onDeviceUnits)
+        statsExternalSubTv?.text = if (snap.externalApiUnits > 0L) {
+            String.format("自配接口处理 %,d 字", snap.externalApiUnits)
+        } else {
+            "外部接口处理 0 字"
+        }
+
+        val hasLangData = (snap.cnChars + snap.enWords + snap.enLetters) > 0L
+        statsLangBarView?.apply {
+            cnPct = snap.cnSharePct
+            enPct = snap.enSharePct
+            hasData = hasLangData
+            invalidate()
+        }
+        statsLangDetailTv?.text = if (hasLangData) {
+            String.format(
+                "中文 %d%%（%,d 字） · 英文 %d%%（%,d 词 / %,d 字母） · 数字与符号 %,d",
+                snap.cnSharePct, snap.cnChars,
+                snap.enSharePct, snap.enWords, snap.enLetters,
+                snap.otherChars
+            )
+        } else {
+            "暂无输入记录 · 开始打字或语音输入后自动统计中英文占比"
+        }
+
+        val curOpt = ImePrefs.ASR_MODEL_OPTIONS.find { it.id == prefs.asrModelTier }
+        statsFlowVoiceValTv?.text = if (cloudVoiceActive) {
+            val host = LocalInputStats.extractHost(prefs.cloudAsrEndpoint).ifEmpty { "自配云端域名" }
+            "直连自配接口 $host（无第三方中转，断网自动回退本机）"
+        } else {
+            "100% 本机离线推理（${curOpt?.shortTitle ?: "本地模型"}），0 音频出本机"
+        }
+
+        statsFlowPolishValTv?.text = when {
+            !prefs.tier3SlmEnabled -> "本机规则净音；词库与模型仅从公开源单向下载"
+            LocalInputStats.isLoopbackUrl(prefs.tier3EndpointUrl) -> "本机回环 127.0.0.1（${prefs.tier3ModelName}），零文本外发"
+            else -> {
+                val host = LocalInputStats.extractHost(prefs.tier3EndpointUrl).ifEmpty { "自配接口" }
+                "直连自配润色接口 $host（无第三方中转）"
+            }
         }
     }
 
