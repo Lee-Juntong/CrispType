@@ -6,6 +6,7 @@ package io.github.leejuntong.crisptype
 import android.Manifest
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -90,6 +91,9 @@ class MainActivity : Activity() {
     private var statusDotView: View? = null
     private var imeHeadlineTv: TextView? = null
     private var imeSubtitleTv: TextView? = null
+    private var setupBtnRowView: LinearLayout? = null
+    private var modelMicPermBtn: TextView? = null
+    private val statsRefreshRunnable = Runnable { refreshLocalStatsCard() }
     private var hwSpecTitleTv: TextView? = null
     private var hwTierBadgeTv: TextView? = null
     private var hwAdviceTv: TextView? = null
@@ -182,6 +186,18 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshStatuses()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            refreshStatuses()
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(statsRefreshRunnable)
+        super.onDestroy()
     }
 
     private fun resolvePalette() {
@@ -407,7 +423,7 @@ class MainActivity : Activity() {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
         titleRow.addView(TextView(this).apply {
-            text = "v1.8.0"
+            text = "v2.0.0"
             setTextColor(cAccent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -474,12 +490,51 @@ class MainActivity : Activity() {
                 imm?.showInputMethodPicker()
             }
         })
+        setupBtnRowView = setupBtnRow
         statusInner.addView(setupBtnRow)
         statusCard.addView(statusInner)
         root.addView(statusCard)
 
+        // Quick Section Jump Strip (1-tap smooth scroll across long settings page)
+        val jumpRefs = HashMap<String, View>()
+        val jumpRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), dp(10f), dp(2f), dp(2f))
+        }
+        for ((idx, pair) in listOf(
+            "试打" to "sec_test",
+            "本地统计" to "sec_stats",
+            "键盘偏好" to "sec_kb",
+            "离线语音" to "sec_voice",
+            "热词词库" to "sec_lex"
+        ).withIndex()) {
+            val chip = TextView(this).apply {
+                text = pair.first
+                gravity = Gravity.CENTER
+                setTextColor(cTextSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = roundedShape(cCardBg, 100f, strokeColor = cCardStroke, strokeWidthDp = 0.8f)
+                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 4) marginEnd = dp(6f)
+                }
+                setOnClickListener {
+                    val target = jumpRefs[pair.second]
+                    if (target != null) {
+                        scroll.smoothScrollTo(0, (target.top - dp(12f)).coerceAtLeast(0))
+                    }
+                }
+            }
+            jumpRow.addView(chip)
+        }
+        root.addView(jumpRow)
+
         // 3. Section: 即时试打体验
-        root.addView(makeSectionHeader("即时试打体验"))
+        val secTestHeader = makeSectionHeader("即时试打体验")
+        jumpRefs["sec_test"] = secTestHeader
+        root.addView(secTestHeader)
         val testCard = makeGroupCard().apply {
             setPadding(dp(14f), dp(14f), dp(14f), dp(14f))
         }
@@ -496,18 +551,23 @@ class MainActivity : Activity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    mainHandler.postDelayed({ refreshLocalStatsCard() }, 90L)
+                    mainHandler.removeCallbacks(statsRefreshRunnable)
+                    mainHandler.postDelayed(statsRefreshRunnable, 110L)
                 }
             })
         })
         root.addView(testCard)
 
         // 3.5 Section: 本地输入统计与数据去向透明看板
-        root.addView(makeSectionHeader("本地输入统计与数据去向"))
+        val secStatsHeader = makeSectionHeader("本地输入统计与数据去向")
+        jumpRefs["sec_stats"] = secStatsHeader
+        root.addView(secStatsHeader)
         root.addView(buildLocalStatsAndPrivacyCard())
 
         // 4. Section: 英文单字/词语双模式、全面屏布局与智能纠错
-        root.addView(makeSectionHeader("键盘与输入偏好"))
+        val secKbHeader = makeSectionHeader("键盘与输入偏好")
+        jumpRefs["sec_kb"] = secKbHeader
+        root.addView(secKbHeader)
         val kbCard = makeGroupCard()
 
         // NEW: English Single-Letter Direct Mode (Default) vs Word Suggestion Mode
@@ -532,6 +592,103 @@ class MainActivity : Activity() {
             prefs.englishWordMode = (idx == 1)
         })
         kbCard.addView(enModeBlock)
+        kbCard.addView(makeInsetDivider())
+
+        // Shuangpin / Quanpin Schema Selector Row (6 options: 全拼 + 5 Mainstream Shuangpin Schemas)
+        val spRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
+        }
+        val spTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10f)
+            }
+        }
+        spTextCol.addView(TextView(this).apply {
+            text = "中文拼音与双拼方案"
+            setTextColor(cTextPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        spTextCol.addView(TextView(this).apply {
+            text = "内置全拼及小鹤、自然码、微软、通用 (; = ing)、智能 ABC 五大双拼方案"
+            setTextColor(cTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2.5f), 0, 0)
+        })
+        spRow.addView(spTextCol)
+        val spValuePill = TextView(this).apply {
+            text = ShuangpinSchema.fromId(prefs.shuangpinSchemaId).displayName + " ›"
+            setTextColor(cAccent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = roundedShape(cAccentSoft, 100f)
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+        }
+        spRow.addView(spValuePill)
+        spRow.setOnClickListener {
+            val schemas = ShuangpinSchema.entries.toList()
+            val curIdx = schemas.indexOfFirst { it.id == prefs.shuangpinSchemaId }.coerceAtLeast(0)
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("选择中文拼音方案")
+                .setSingleChoiceItems(schemas.map { it.displayName }.toTypedArray(), curIdx) { dlg, which ->
+                    val chosen = schemas[which]
+                    prefs.shuangpinSchemaId = chosen.id
+                    spValuePill.text = chosen.displayName + " ›"
+                    dlg.dismiss()
+                    Toast.makeText(this@MainActivity, "已切换为：${chosen.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+        kbCard.addView(spRow)
+        kbCard.addView(makeInsetDivider())
+
+        // 5-Tier Keyboard Height Scale Selector (90% .. 115%)
+        val heightBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(14f), dp(18f), dp(15f))
+        }
+        heightBlock.addView(TextView(this).apply {
+            text = "键盘高度比例"
+            setTextColor(cTextPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        heightBlock.addView(TextView(this).apply {
+            text = "五档精细调节键盘整体垂直高度（90% 紧凑至 115% 加高）"
+            setTextColor(cTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3f), 0, dp(10f))
+        })
+        val heightLabels = listOf("90%", "95%", "100%", "107%", "115%")
+        heightBlock.addView(makeSegmentedControl(heightLabels, prefs.keyboardHeightTier) { idx ->
+            prefs.keyboardHeightTier = idx
+        })
+        kbCard.addView(heightBlock)
+        kbCard.addView(makeInsetDivider())
+
+        kbCard.addView(makeSwitchItem(
+            title = "独立顶部数字行 (1–0)",
+            subtitle = "在 26 键字母区上方常驻显示 1–0 独立数字按键行",
+            initial = prefs.showNumberRow
+        ) { prefs.showNumberRow = it })
+        kbCard.addView(makeInsetDivider())
+
+        kbCard.addView(makeSwitchItem(
+            title = "中英单缓冲区免切换混输",
+            subtitle = "中文模式下无需切换键盘即可整句连打中英词句（如 mingtiankaizoomhuiyi → 明天开Zoom会议）",
+            initial = prefs.mixedCnEnSingleBuffer
+        ) { prefs.mixedCnEnSingleBuffer = it })
+        kbCard.addView(makeInsetDivider())
+
+        kbCard.addView(makeSwitchItem(
+            title = "日期/农历/算式计算器与表情宏",
+            subtitle = "输入 rq/sj/xq/nl 快速输出日期时间农历，输入 =128*3.5 或 v128*3.5 直接给出计算结果",
+            initial = prefs.dynamicMacrosEnabled
+        ) { prefs.dynamicMacrosEnabled = it })
         kbCard.addView(makeInsetDivider())
 
         // Full-Screen Bottom Chin Height Segmented Control
@@ -611,6 +768,13 @@ class MainActivity : Activity() {
         kbCard.addView(makeInsetDivider())
 
         kbCard.addView(makeSwitchItem(
+            title = "智能识别半角句点",
+            subtitle = "中文模式下在数字、网址、文件名与英文后智能输出半角「.」「,」「:」（连按两次或退格重按可切换回中文标点）",
+            initial = prefs.smartHalfWidthPeriod
+        ) { prefs.smartHalfWidthPeriod = it })
+        kbCard.addView(makeInsetDivider())
+
+        kbCard.addView(makeSwitchItem(
             title = "双击空格输入句号",
             subtitle = "连续快速点击两次空格自动替换为句号（中文「。」/ 英文「. 」）",
             initial = prefs.doubleSpacePeriod
@@ -631,11 +795,47 @@ class MainActivity : Activity() {
         ) { prefs.traditionalChinese = it })
         kbCard.addView(makeInsetDivider())
 
+        val hapticBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(14f), dp(18f), dp(15f))
+        }
+        hapticBlock.addView(TextView(this).apply {
+            text = "线性马达触感强度"
+            setTextColor(cTextPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        hapticBlock.addView(TextView(this).apply {
+            text = "针对 X 轴线性马达调校按键轻敲、空格滑移刻度与功能确认语义振动"
+            setTextColor(cTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3f), 0, dp(10f))
+        })
+        val hapticLabels = listOf("关闭", "轻柔", "清脆标准", "强劲")
+        hapticBlock.addView(makeSegmentedControl(hapticLabels, prefs.hapticTier) { idx ->
+            prefs.hapticTier = idx
+            if (idx > 0) {
+                LinearMotorHaptics.perform(this@MainActivity, hapticBlock, LinearMotorHaptics.HapticKind.KEY_TAP, idx)
+            }
+        })
+        kbCard.addView(hapticBlock)
+        kbCard.addView(makeInsetDivider())
+
         kbCard.addView(makeSwitchItem(
-            title = "按键振动反馈",
-            subtitle = "按下按键时提供触感振动反馈",
-            initial = prefs.hapticFeedback
-        ) { prefs.hapticFeedback = it })
+            title = "密码库内联填充与验证码快填",
+            subtitle = "支持 Android 11+ 系统密码管理器/通行密钥顶栏内联填充、密码复制隐私防留存与验证码快填",
+            initial = prefs.inlineAutofillEnabled
+        ) { prefs.inlineAutofillEnabled = it })
+        kbCard.addView(makeInsetDivider())
+
+        kbCard.addView(makeSwitchItem(
+            title = "智能成对引号与无痕/终端自动适配",
+            subtitle = "自动交替输入“与”开闭引号；在密码框与无痕模式暂停词频学习，在终端与网址栏自动初始英文",
+            initial = prefs.smartAlternatingQuotes && prefs.autoIncognitoAndAppLang
+        ) {
+            prefs.smartAlternatingQuotes = it
+            prefs.autoIncognitoAndAppLang = it
+        })
         kbCard.addView(makeInsetDivider())
 
         kbCard.addView(makeSwitchItem(
@@ -649,7 +849,9 @@ class MainActivity : Activity() {
         root.addView(kbCard)
 
         // 5. Section: 本机硬件配置检测、免服务器云端 API 与 7 档离线语音大模型
-        root.addView(makeSectionHeader("语音输入与模型管理"))
+        val hdr_sec_voice = makeSectionHeader("语音输入与模型管理")
+        jumpRefs["sec_voice"] = hdr_sec_voice
+        root.addView(hdr_sec_voice)
         val voiceCard = makeGroupCard()
 
         // NEW: Live Device Hardware Profiler Banner
@@ -937,6 +1139,16 @@ class MainActivity : Activity() {
         }
         modelActionRow.addView(modelDetailTv)
 
+        modelMicPermBtn = makeSmallCapsuleButton("授权麦克风", filled = false) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001) }
+            }
+        }.apply {
+            visibility = View.GONE
+            (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = dp(6f)
+        }
+        modelActionRow.addView(modelMicPermBtn)
+
         modelPrimaryActionBtn = makeSmallCapsuleButton("下载模型", filled = true) {
             onVoicePrimaryActionClicked()
         }
@@ -949,16 +1161,24 @@ class MainActivity : Activity() {
             setPadding(dp(10f), dp(6f), dp(2f), dp(6f))
             setOnClickListener {
                 runCatching {
-                    val tierToDel = if (prefs.asrModelTier != "sensevoice_229m" && voiceEngine.areModelsReady("sensevoice_229m")) {
-                        "sensevoice_229m"
-                    } else {
-                        prefs.asrModelTier
+                    val tierToDel = prefs.asrModelTier
+                    val opt = ImePrefs.ASR_MODEL_OPTIONS.find { it.id == tierToDel }
+                    if (!voiceEngine.areModelsReady(tierToDel)) {
+                        Toast.makeText(this@MainActivity, "当前所选模型尚未下载", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
                     }
-                    voiceEngine.releaseNowAsync {
-                        val (_, msg) = SherpaVoiceEngine.deleteTierFiles(this@MainActivity, tierToDel)
-                        refreshStatuses()
-                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-                    }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("删除离线模型")
+                        .setMessage("确定从本机删除「${opt?.shortTitle ?: tierToDel}」（${opt?.sizeLabel.orEmpty()}）并释放存储空间吗？")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("确认删除") { _, _ ->
+                            voiceEngine.releaseNowAsync {
+                                val (_, msg) = SherpaVoiceEngine.deleteTierFiles(this@MainActivity, tierToDel)
+                                refreshStatuses()
+                                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .show()
                 }
             }
         })
@@ -1066,7 +1286,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
-        learningSummaryTv = TextView(this).apply {
+        val lexAnchor = learningSummaryTv; learningSummaryTv = TextView(this).also { jumpRefs["sec_lex"] = it }.apply {
             setTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(3f), 0, 0)
@@ -1243,6 +1463,57 @@ class MainActivity : Activity() {
         })
         customHotBox.addView(customBtnRow)
         lexCard.addView(customHotBox)
+        lexCard.addView(makeInsetDivider())
+
+        val backupBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
+        }
+        backupBox.addView(TextView(this).apply {
+            text = "本地词库与配置离线备份 (.zip)"
+            setTextColor(cTextPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        backupBox.addView(TextView(this).apply {
+            text = "将个人词频记忆、自定义热词、固定候选词、常用语与键盘偏好打包导出至本地存储（自动剔除私密 API Key）"
+            setTextColor(cTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3f), 0, dp(10f))
+        })
+        val backupBtnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        backupBtnRow.addView(makePillButton("导出本地备份", primary = true, weight = 1f) {
+            runCatching {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_TITLE, LocalBackupManager.defaultBackupFilename())
+                }
+                startActivityForResult(intent, 2101)
+            }.onFailure {
+                Toast.makeText(this@MainActivity, "无法打开系统文件保存器: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        })
+        backupBtnRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8f), 1)
+        })
+        backupBtnRow.addView(makePillButton("恢复本地备份", primary = false, weight = 1f) {
+            runCatching {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/octet-stream"))
+                }
+                startActivityForResult(intent, 2102)
+            }.onFailure {
+                Toast.makeText(this@MainActivity, "无法打开系统文件选择器: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        })
+        backupBox.addView(backupBtnRow)
+        lexCard.addView(backupBox)
         lexCard.addView(makeInsetDivider())
 
         val permRow = LinearLayout(this).apply {
@@ -1523,18 +1794,16 @@ class MainActivity : Activity() {
     }
 
     private fun onVoicePrimaryActionClicked() {
-        val micGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        } else true
-
-        if (!micGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            runCatching { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1001) }
+        val tier = prefs.asrModelTier
+        val curOpt = ImePrefs.ASR_MODEL_OPTIONS.find { it.id == tier }
+        if (voiceEngine.areModelsReady(tier)) {
+            refreshStatuses()
+            Toast.makeText(this, "本地完整性校验通过：${curOpt?.shortTitle ?: tier} 文件齐全可用", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val tier = prefs.asrModelTier
         modelPrimaryActionBtn?.isEnabled = false
-        modelDetailTv?.text = "正在连接国内高速镜像与官方源…"
+        modelDetailTv?.text = "正在连接高速镜像与官方源…"
         SherpaVoiceEngine.downloadModelsAsync(
             context = applicationContext,
             tier = tier,
@@ -1552,6 +1821,43 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshStatuses()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            2101 -> {
+                Thread {
+                    val res = runCatching {
+                        contentResolver.openOutputStream(uri)?.use { outs ->
+                            LocalBackupManager.exportToStream(applicationContext, outs)
+                        } ?: LocalBackupManager.BackupResult(false, "无法打开目标输出文件")
+                    }.getOrElse { LocalBackupManager.BackupResult(false, "导出异常：${it.message}") }
+                    mainHandler.post {
+                        Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
+                    }
+                }.start()
+            }
+            2102 -> {
+                Thread {
+                    val res = runCatching {
+                        contentResolver.openInputStream(uri)?.use { ins ->
+                            LocalBackupManager.importFromStream(applicationContext, ins)
+                        } ?: LocalBackupManager.BackupResult(false, "无法读取所选备份文件")
+                    }.getOrElse { LocalBackupManager.BackupResult(false, "恢复异常：${it.message}") }
+                    if (res.ok) {
+                        BilingualLexiconEngine.reloadActiveFromBackup()
+                    }
+                    mainHandler.post {
+                        Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
+                        if (res.ok) recreate()
+                    }
+                }.start()
+            }
+        }
     }
 
     private fun refreshStatuses() {
@@ -1580,18 +1886,24 @@ class MainActivity : Activity() {
             when {
                 enabled && isCurrent -> {
                     statusDotView?.background = roundedShape(cSuccess, 100f)
-                    imeHeadlineTv?.text = "轻言 CrispType 已启用"
-                    imeSubtitleTv?.text = "当前默认输入法 · 版本 1.8.0"
+                    imeHeadlineTv?.text = "轻言 CrispType 已就绪"
+                    imeSubtitleTv?.text = "当前默认输入法 · 版本 2.0.0（端侧优先 · 零遥测）"
+                    imeSubtitleTv?.setPadding(dp(18f), dp(3f), 0, dp(2f))
+                    setupBtnRowView?.visibility = View.GONE
                 }
                 enabled -> {
                     statusDotView?.background = roundedShape(cAccent, 100f)
                     imeHeadlineTv?.text = "已启用，待切换为当前键盘"
                     imeSubtitleTv?.text = "点击下方「2. 切换为轻言」即可开始使用"
+                    imeSubtitleTv?.setPadding(dp(18f), dp(4f), 0, dp(14f))
+                    setupBtnRowView?.visibility = View.VISIBLE
                 }
                 else -> {
                     statusDotView?.background = roundedShape(cWarn, 100f)
                     imeHeadlineTv?.text = "欢迎使用轻言 CrispType"
                     imeSubtitleTv?.text = "首次使用请依次点击下方两个按钮启用并切换键盘"
+                    imeSubtitleTv?.setPadding(dp(18f), dp(4f), 0, dp(14f))
+                    setupBtnRowView?.visibility = View.VISIBLE
                 }
             }
 
@@ -1640,23 +1952,24 @@ class MainActivity : Activity() {
 
             val curOpt = ImePrefs.ASR_MODEL_OPTIONS.find { it.id == curTier } ?: ImePrefs.ASR_MODEL_OPTIONS.first()
             val modelsReady = voiceEngine.areModelsReady(curTier)
+            modelMicPermBtn?.visibility = if (!micGranted) View.VISIBLE else View.GONE
+
             when {
-                !micGranted -> {
-                    modelStatusBadgeTv?.text = "需麦克风权限"
-                    modelStatusBadgeTv?.setTextColor(cWarn)
-                    modelStatusBadgeTv?.background = roundedShape(cWarnSoft, 100f)
-                    modelDetailTv?.text = "开启录音权限后即可使用离线大模型或云端直连听写"
-                    modelPrimaryActionBtn?.text = "授权麦克风"
-                    modelPrimaryActionBtn?.background = roundedShape(cAccent, 100f)
-                    modelPrimaryActionBtn?.setTextColor(Color.WHITE)
-                    modelPrimaryActionBtn?.visibility = View.VISIBLE
-                }
-                modelsReady -> {
+                modelsReady && micGranted -> {
                     modelStatusBadgeTv?.text = "离线已就绪"
                     modelStatusBadgeTv?.setTextColor(cSuccess)
                     modelStatusBadgeTv?.background = roundedShape(cSuccessSoft, 100f)
                     modelDetailTv?.text = "当前使用：${curOpt.shortTitle} (${curOpt.sizeLabel})"
-                    modelPrimaryActionBtn?.text = "重新校验"
+                    modelPrimaryActionBtn?.text = "本地校验"
+                    modelPrimaryActionBtn?.background = roundedShape(cTrackBg, 100f)
+                    modelPrimaryActionBtn?.setTextColor(cTextSecondary)
+                }
+                modelsReady && !micGranted -> {
+                    modelStatusBadgeTv?.text = "已下载 · 待授权录音"
+                    modelStatusBadgeTv?.setTextColor(cWarn)
+                    modelStatusBadgeTv?.background = roundedShape(cWarnSoft, 100f)
+                    modelDetailTv?.text = "${curOpt.shortTitle} 已就绪，授权麦克风后即可离线听写"
+                    modelPrimaryActionBtn?.text = "本地校验"
                     modelPrimaryActionBtn?.background = roundedShape(cTrackBg, 100f)
                     modelPrimaryActionBtn?.setTextColor(cTextSecondary)
                 }
@@ -1664,7 +1977,7 @@ class MainActivity : Activity() {
                     modelStatusBadgeTv?.text = "待下载 ${curOpt.sizeLabel}"
                     modelStatusBadgeTv?.setTextColor(cAccent)
                     modelStatusBadgeTv?.background = roundedShape(cAccentSoft, 100f)
-                    modelDetailTv?.text = "已选择：${curOpt.shortTitle}（约 ${curOpt.sizeLabel}）"
+                    modelDetailTv?.text = "已选择：${curOpt.shortTitle}（约 ${curOpt.sizeLabel}，支持先下载后授权录音）"
                     modelPrimaryActionBtn?.text = "下载 ${curOpt.sizeLabel}"
                     modelPrimaryActionBtn?.background = roundedShape(cAccent, 100f)
                     modelPrimaryActionBtn?.setTextColor(Color.WHITE)
