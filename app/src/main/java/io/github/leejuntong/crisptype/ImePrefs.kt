@@ -6,13 +6,364 @@ package io.github.leejuntong.crisptype
 import android.app.ActivityManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import android.os.StatFs
+import java.io.File
 
 /**
- * Cross-device adaptive configuration for Xiaomi 14 Pro & general Android 8.0–16 phones/foldables.
+ * Cross-device adaptive configuration & live hardware profiler for CrispType (轻言) v1.6.0.
  */
 class ImePrefs(private val context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("crisptype_prefs", Context.MODE_PRIVATE)
+
+    companion object {
+        val ALL_ASR_LANG_OPTIONS: List<Pair<String, String>> = listOf(
+            "zh" to "中文",
+            "en" to "英语",
+            "yue" to "粤语",
+            "ja" to "日语",
+            "ko" to "韩语"
+        )
+        val VALID_ASR_LANG_CODES: Set<String> = ALL_ASR_LANG_OPTIONS.map { it.first }.toSet()
+        val DEFAULT_ASR_LANGS: Set<String> = setOf("zh", "en")
+
+        data class AsrModelOption(
+            val id: String,
+            val shortTitle: String,
+            val badge: String,
+            val sizeLabel: String,
+            val description: String,
+            val supports5Langs: Boolean,
+            val minRecommendedRamGb: Float
+        )
+
+        val ASR_MODEL_OPTIONS: List<AsrModelOption> = listOf(
+            AsrModelOption(
+                id = "sensevoice_fp32_894m",
+                shortTitle = "SenseVoice 全精度多语模型",
+                badge = "FP32 · 高速多语",
+                sizeLabel = "894 MB",
+                description = "支持中、英、粤、日、韩识别与自动标点，响应迅速，适合日常高频语音输入",
+                supports5Langs = true,
+                minRecommendedRamGb = 7.5f
+            ),
+            AsrModelOption(
+                id = "firered_asr2_740m",
+                shortTitle = "FireRedASR2-CTC 双语模型",
+                badge = "高速中英",
+                sizeLabel = "740 MB",
+                description = "针对中文口音与中英混合输入优化，离线推理响应快",
+                supports5Langs = false,
+                minRecommendedRamGb = 6.5f
+            ),
+            AsrModelOption(
+                id = "firered_asr2_aed_1460m",
+                shortTitle = "FireRedASR2-AED 1.1B 模型",
+                badge = "高精度中文 · 含标点",
+                sizeLabel = "1.46 GB",
+                description = "高精度中文与方言离线识别模型，内置离线标点恢复",
+                supports5Langs = false,
+                minRecommendedRamGb = 10.5f
+            ),
+            AsrModelOption(
+                id = "qwen3_asr_937m",
+                shortTitle = "Qwen3-ASR 0.6B 多语模型",
+                badge = "均衡大模型",
+                sizeLabel = "937 MB",
+                description = "支持多语种识别、上下文语义理解与自动标点",
+                supports5Langs = true,
+                minRecommendedRamGb = 7.5f
+            ),
+            AsrModelOption(
+                id = "qwen3_asr_1_7b",
+                shortTitle = "Qwen3-ASR 1.7B 多语模型",
+                badge = "大参数旗舰",
+                sizeLabel = "2.24 GB",
+                description = "支持多语种与方言识别，长句上下文语义纠错能力强，推理耗时相对更高",
+                supports5Langs = true,
+                minRecommendedRamGb = 11.2f
+            ),
+            AsrModelOption(
+                id = "sensevoice_229m",
+                shortTitle = "SenseVoice 轻量多语模型",
+                badge = "均衡省存",
+                sizeLabel = "229 MB",
+                description = "体积小巧、响应迅速，支持 5 种语言与自动标点，适合主流中端机型",
+                supports5Langs = true,
+                minRecommendedRamGb = 5.0f
+            ),
+            AsrModelOption(
+                id = "paraformer_79m",
+                shortTitle = "Paraformer 超轻量模型",
+                badge = "低占省电",
+                sizeLabel = "79 MB",
+                description = "超小体积中英离线模型，内存占用低、运行轻快",
+                supports5Langs = false,
+                minRecommendedRamGb = 3.0f
+            )
+        )
+
+        data class CloudAsrPreset(
+            val id: String,
+            val title: String,
+            val endpoint: String,
+            val defaultModel: String,
+            val protocol: String,
+            val guideHint: String
+        )
+
+        val CLOUD_ASR_PRESETS: List<CloudAsrPreset> = listOf(
+            CloudAsrPreset(
+                id = "aliyun_bailian",
+                title = "阿里云百炼",
+                endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+                defaultModel = "qwen3-asr-flash",
+                protocol = "dashscope_chat_audio",
+                guideHint = "填写阿里云百炼 API Key (sk-...)，调用 qwen3-asr-flash 模型"
+            ),
+            CloudAsrPreset(
+                id = "siliconflow",
+                title = "硅基流动",
+                endpoint = "https://api.siliconflow.cn/v1/audio/transcriptions",
+                defaultModel = "FunAudioLLM/SenseVoiceSmall",
+                protocol = "openai_multipart",
+                guideHint = "填写硅基流动 API Key (sk-...)，支持 SenseVoiceSmall 等模型"
+            ),
+            CloudAsrPreset(
+                id = "groq",
+                title = "Groq",
+                endpoint = "https://api.groq.com/openai/v1/audio/transcriptions",
+                defaultModel = "whisper-large-v3-turbo",
+                protocol = "openai_multipart",
+                guideHint = "填写 Groq API Key (gsk_...)，调用 Whisper Large v3 Turbo"
+            ),
+            CloudAsrPreset(
+                id = "openai_custom",
+                title = "OpenAI / 自定义",
+                endpoint = "https://api.openai.com/v1/audio/transcriptions",
+                defaultModel = "gpt-4o-mini-transcribe",
+                protocol = "openai_multipart",
+                guideHint = "支持 OpenAI 官方接口或兼容 /v1/audio/transcriptions 的自定义服务"
+            )
+        )
+
+        enum class CpuComputeClass {
+            TOP_FLAGSHIP,   // Snapdragon 8 Gen 3 / 8 Elite / Dimensity 9300 / 9400 (ARMv9 + i8mm + asimddp)
+            SUB_FLAGSHIP,   // Snapdragon 870 / 8+ Gen 1 / 8 Gen 2 / 7+ Gen 2/3 / 8s Gen 3 / Dimensity 8200–9200
+            MID_DOTPROD,    // Snapdragon 695 / 6 Gen 1 / 778G / 7s Gen 2 / Dimensity 7050 / 8100 (has asimddp)
+            ENTRY_LEGACY    // Snapdragon 680 (SM6225) / 662 / 665 / Kirin 710 / Helio G85 (Cortex-A73/A53, NO dotprod!)
+        }
+
+        data class DeviceHardwareProfile(
+            val deviceDisplayName: String,
+            val socDisplayName: String,
+            val totalRamGb: Float,
+            val freeStorageGb: Float,
+            val cpuCores: Int,
+            val cpuComputeClass: CpuComputeClass,
+            val tierBadge: String,
+            val primaryRecommendId: String,
+            val secondaryRecommendId: String,
+            val adviceSummary: String
+        )
+
+        private fun readSystemProperty(key: String): String =
+            try {
+                val cls = Class.forName("android.os.SystemProperties")
+                val m = cls.getMethod("get", String::class.java, String::class.java)
+                (m.invoke(null, key, "") as? String)?.trim().orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+
+        private fun inspectCpuInfoFlags(): Pair<Boolean, Boolean> {
+            return try {
+                val txt = File("/proc/cpuinfo").takeIf { it.exists() }?.readText()?.lowercase().orEmpty()
+                val hasDotProd = txt.contains("asimddp") || txt.contains("dotprod")
+                val hasI8mm = txt.contains("i8mm")
+                if (!txt.contains("features") && !txt.contains("cpu part")) true to false
+                else hasDotProd to hasI8mm
+            } catch (_: Throwable) {
+                true to false
+            }
+        }
+
+        fun classifySocCompute(rawSoc: String, hasDotProd: Boolean, hasI8mm: Boolean, cores: Int): CpuComputeClass {
+            val u = rawSoc.uppercase().trim()
+            // 1. Entry ARMv8.0 chips without INT8 dot-product across Qualcomm, MediaTek, Kirin, Exynos & Unisoc
+            if (!hasDotProd ||
+                u.contains("SM6225") || u.contains("SDM680") || u.contains("BENGAL") ||
+                u.contains("SM6115") || u.contains("SM6125") || u.contains("SDM66") || u.contains("SDM450") ||
+                u.contains("KIRIN710") || u.contains("KIRIN 710") || u.contains("HI6260") || u.contains("HI6250") ||
+                u.contains("MT676") || u.contains("MT673") ||
+                u.contains("EXYNOS850") || u.contains("S5E3830") ||
+                u.contains("UMS9230") || u.contains("T606") || u.contains("T610") || u.contains("T612") || u.contains("T616") || u.contains("SC9863")
+            ) {
+                return CpuComputeClass.ENTRY_LEGACY
+            }
+            // 2. Top Flagships across Snapdragon 8 Gen 3 / 8 Elite, Dimensity 9300/9400, Exynos 2400+, Google Tensor G4
+            if (u.contains("SM8750") || u.contains("SM8650") ||
+                u.contains("MT6991") || u.contains("MT6989") ||
+                u.contains("S5E9945") || u.contains("EXYNOS2400") || u.contains("S5E9955") ||
+                u.contains("TENSOR G4") || u.contains("ZUMA PRO")
+            ) {
+                return CpuComputeClass.TOP_FLAGSHIP
+            }
+            // 3. Sub-Flagships across Snapdragon 8/7+, Dimensity 8200–9200, Google Tensor G1–G3, Exynos 2100/2200, Kirin 9000/9010/9020/990
+            if (u.contains("SM8635") || u.contains("SM8550") || u.contains("SM8475") || u.contains("SM8450") ||
+                u.contains("SM8350") || u.contains("SM8250") || u.contains("SM7675") || u.contains("SM7475") ||
+                u.contains("MT6985") || u.contains("MT6983") || u.contains("MT6897") || u.contains("MT6896") || u.contains("MT6895") ||
+                u.contains("TENSOR") || u.contains("GS101") || u.contains("GS201") || u.contains("ZUMA") ||
+                u.contains("S5E9925") || u.contains("EXYNOS2200") || u.contains("EXYNOS2100") ||
+                u.contains("KIRIN90") || u.contains("KIRIN 90") || u.contains("KIRIN990") || u.contains("HI36A0") || u.contains("HI3690") ||
+                hasI8mm
+            ) {
+                return CpuComputeClass.SUB_FLAGSHIP
+            }
+            // 4. Mainstream Mid-Range with ARMv8.2 dotprod (Snapdragon 6/7-mid, Dimensity 6000/7000, Exynos 1280/1380/1480, Kirin 810/820/8000, Unisoc T760/T820)
+            if (u.contains("SM6375") || u.contains("SM6450") || u.contains("SM4") ||
+                u.contains("SM7325") || u.contains("SM7435") || u.contains("SM7550") ||
+                u.contains("MT683") || u.contains("MT685") || u.contains("MT687") || u.contains("MT688") || u.contains("MT6789") ||
+                u.contains("S5E88") || u.contains("EXYNOS1") ||
+                u.contains("KIRIN8") || u.contains("KIRIN 8") ||
+                u.contains("T76") || u.contains("T77") || u.contains("T820") || u.contains("UMS9620") ||
+                cores < 8
+            ) {
+                return CpuComputeClass.MID_DOTPROD
+            }
+            return CpuComputeClass.SUB_FLAGSHIP
+        }
+
+        fun formatSocFriendlyName(rawSoc: String, hasDotProd: Boolean): String {
+            val u = rawSoc.uppercase().trim()
+            if (u.isEmpty() || u == "UNKNOWN") {
+                val archNote = if (hasDotProd) "ARMv8.2+" else "ARMv8.0 基础架构"
+                return "${Runtime.getRuntime().availableProcessors()} 核处理器 ($archNote)"
+            }
+            return when {
+                u.contains("SM8750") -> "骁龙 8 Elite ($u)"
+                u.contains("SM8650") -> "骁龙 8 Gen 3 ($u)"
+                u.contains("SM8635") -> "骁龙 8s Gen 3 ($u)"
+                u.contains("SM8550") -> "骁龙 8 Gen 2 ($u)"
+                u.contains("SM8475") -> "骁龙 8+ Gen 1 ($u)"
+                u.contains("SM8450") -> "骁龙 8 Gen 1 ($u)"
+                u.contains("SM8350") -> "骁龙 888 ($u)"
+                u.contains("SM8250") -> "骁龙 870/865 ($u)"
+                u.contains("SM7675") -> "骁龙 7+ Gen 3 ($u)"
+                u.contains("SM7550") -> "骁龙 7 Gen 3 ($u)"
+                u.contains("SM7475") -> "骁龙 7+ Gen 2 ($u)"
+                u.contains("SM7325") -> "骁龙 778G ($u)"
+                u.contains("SM6450") -> "骁龙 6 Gen 1 ($u)"
+                u.contains("SM6375") -> "骁龙 695 ($u)"
+                u.contains("SM6225") || u.contains("SDM680") || u.contains("BENGAL") -> "骁龙 680 ($u)"
+                u.contains("SM6115") -> "骁龙 662 ($u)"
+                u.contains("MT6991") -> "天玑 9400 ($u)"
+                u.contains("MT6989") -> "天玑 9300 ($u)"
+                u.contains("MT6985") -> "天玑 9200 ($u)"
+                u.contains("MT6983") -> "天玑 9000 ($u)"
+                u.contains("MT6897") -> "天玑 8300 ($u)"
+                u.contains("MT6896") -> "天玑 8200 ($u)"
+                u.contains("MT6895") -> "天玑 8100 ($u)"
+                u.contains("MT6789") -> "Helio G99 ($u)"
+                u.contains("S5E9945") || u.contains("EXYNOS2400") -> "三星 Exynos 2400 ($u)"
+                u.contains("S5E9925") || u.contains("EXYNOS2200") -> "三星 Exynos 2200 ($u)"
+                u.contains("S5E8845") -> "三星 Exynos 1480 ($u)"
+                u.contains("S5E8835") -> "三星 Exynos 1380 ($u)"
+                u.contains("TENSOR") || u.contains("ZUMA") || u.contains("GS201") || u.contains("GS101") -> "Google Tensor ($rawSoc)"
+                u.contains("KIRIN") || u.contains("HI36") || u.contains("HI62") -> "海思麒麟 ($rawSoc)"
+                u.contains("T820") || u.contains("T76") || u.contains("T61") || u.contains("T60") || u.contains("UMS") -> "紫光展锐 ($rawSoc)"
+                else -> rawSoc
+            }
+        }
+
+        fun buildProfileForSpecs(
+            devName: String,
+            socName: String,
+            ram: Float,
+            freeGb: Float,
+            cores: Int,
+            cpuClass: CpuComputeClass
+        ): DeviceHardwareProfile = when {
+            cpuClass == CpuComputeClass.ENTRY_LEGACY -> {
+                if (ram >= 5.3f && freeGb >= 1.0f) {
+                    DeviceHardwareProfile(
+                        deviceDisplayName = devName,
+                        socDisplayName = socName,
+                        totalRamGb = ram,
+                        freeStorageGb = freeGb,
+                        cpuCores = cores,
+                        cpuComputeClass = cpuClass,
+                        tierBadge = "轻量流畅档",
+                        primaryRecommendId = "sensevoice_229m",
+                        secondaryRecommendId = "paraformer_79m",
+                        adviceSummary = "推荐使用 SenseVoice 轻量多语模型 (229MB) 或 Paraformer 超轻量模型 (79MB)，兼顾识别速度与低内存占用。"
+                    )
+                } else {
+                    DeviceHardwareProfile(
+                        deviceDisplayName = devName,
+                        socDisplayName = socName,
+                        totalRamGb = ram,
+                        freeStorageGb = freeGb,
+                        cpuCores = cores,
+                        cpuComputeClass = cpuClass,
+                        tierBadge = "省存流畅档",
+                        primaryRecommendId = "paraformer_79m",
+                        secondaryRecommendId = "sensevoice_229m",
+                        adviceSummary = "推荐使用 Paraformer 超轻量模型 (79MB)，低内存占用、运行轻快。"
+                    )
+                }
+            }
+            cpuClass == CpuComputeClass.TOP_FLAGSHIP && ram >= 10.8f && freeGb >= 5.0f -> DeviceHardwareProfile(
+                deviceDisplayName = devName,
+                socDisplayName = socName,
+                totalRamGb = ram,
+                freeStorageGb = freeGb,
+                cpuCores = cores,
+                cpuComputeClass = cpuClass,
+                tierBadge = "旗舰性能档",
+                primaryRecommendId = "firered_asr2_aed_1460m",
+                secondaryRecommendId = "sensevoice_fp32_894m",
+                adviceSummary = "日常快速输入推荐 SenseVoice 全精度模型 (894MB)；长句高精度识别可选用 FireRedASR2-AED (1.46GB) 或 Qwen3-ASR。"
+            )
+            (cpuClass == CpuComputeClass.TOP_FLAGSHIP || cpuClass == CpuComputeClass.SUB_FLAGSHIP) && ram >= 7.3f && freeGb >= 2.8f -> DeviceHardwareProfile(
+                deviceDisplayName = devName,
+                socDisplayName = socName,
+                totalRamGb = ram,
+                freeStorageGb = freeGb,
+                cpuCores = cores,
+                cpuComputeClass = cpuClass,
+                tierBadge = "高性能档",
+                primaryRecommendId = "sensevoice_fp32_894m",
+                secondaryRecommendId = "qwen3_asr_937m",
+                adviceSummary = "推荐使用 SenseVoice 全精度模型 (894MB)、FireRedASR2-CTC (740MB) 或 Qwen3-ASR 0.6B (937MB)。"
+            )
+            cpuClass == CpuComputeClass.MID_DOTPROD && ram >= 5.3f && freeGb >= 1.2f -> DeviceHardwareProfile(
+                deviceDisplayName = devName,
+                socDisplayName = socName,
+                totalRamGb = ram,
+                freeStorageGb = freeGb,
+                cpuCores = cores,
+                cpuComputeClass = cpuClass,
+                tierBadge = "主流均衡档",
+                primaryRecommendId = "sensevoice_229m",
+                secondaryRecommendId = "firered_asr2_740m",
+                adviceSummary = "推荐使用 SenseVoice 轻量多语模型 (229MB)，大运存机型也可选用 FireRedASR2-CTC (740MB)。"
+            )
+            else -> DeviceHardwareProfile(
+                deviceDisplayName = devName,
+                socDisplayName = socName,
+                totalRamGb = ram,
+                freeStorageGb = freeGb,
+                cpuCores = cores,
+                cpuComputeClass = cpuClass,
+                tierBadge = if (freeGb < 1.5f) "存储空间较少" else "轻量省存档",
+                primaryRecommendId = "paraformer_79m",
+                secondaryRecommendId = "sensevoice_229m",
+                adviceSummary = "推荐使用 Paraformer 超轻量模型 (79MB)，节省存储与内存空间。"
+            )
+        }
+    }
 
     val totalDeviceRamGb: Float by lazy {
         try {
@@ -25,17 +376,123 @@ class ImePrefs(private val context: Context) {
         }
     }
 
+    fun queryFreeStorageGb(): Float =
+        try {
+            val stat = StatFs(context.filesDir.absolutePath)
+            stat.availableBytes / (1024f * 1024f * 1024f)
+        } catch (_: Throwable) {
+            16.0f
+        }
+
+    fun detectHardwareProfile(): DeviceHardwareProfile {
+        val marketName = readSystemProperty("ro.product.marketname")
+            .ifEmpty { readSystemProperty("ro.vendor.oplus.market.name") }
+            .ifEmpty { readSystemProperty("ro.oppo.market.name") }
+            .ifEmpty { readSystemProperty("ro.vivo.market.name") }
+            .ifEmpty { readSystemProperty("ro.config.marketing_name") }
+            .ifEmpty { readSystemProperty("ro.product.vendor.marketname") }
+        val rawModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val devName = if (marketName.isNotEmpty() && !marketName.equals(Build.MODEL, ignoreCase = true)) {
+            "$marketName (${Build.MODEL})"
+        } else {
+            rawModel
+        }
+
+        val rawSoc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { Build.SOC_MODEL }.getOrDefault("")
+        } else {
+            readSystemProperty("ro.board.platform")
+        }
+        val (hasDotProd, hasI8mm) = inspectCpuInfoFlags()
+        val cores = Runtime.getRuntime().availableProcessors()
+        val cpuClass = classifySocCompute(rawSoc, hasDotProd, hasI8mm, cores)
+        val socName = formatSocFriendlyName(rawSoc, hasDotProd)
+        val ram = totalDeviceRamGb
+        val freeGb = queryFreeStorageGb()
+
+        return buildProfileForSpecs(devName, socName, ram, freeGb, cores, cpuClass)
+    }
+
+    /**
+     * English Input Dual Mode:
+     * - `false` (DEFAULT) = 单字直出模式 (Direct letter-by-letter input, ZERO dictionary forcing or composing underline!)
+     * - `true` = 词语联想模式 (Word completion & typo suggestions, with typed raw string still protected at #1!)
+     */
+    var englishWordMode: Boolean
+        get() = prefs.getBoolean("english_word_mode", false)
+        set(v) = prefs.edit().putBoolean("english_word_mode", v).apply()
+
+    /** 0 = 紧凑 (0.92x), 1 = 舒适大字 (默认, 1.00x), 2 = 特大字号 (1.13x) */
+    var fontSizeTier: Int
+        get() = prefs.getInt("font_size_tier", 1).coerceIn(0, 2)
+        set(v) = prefs.edit().putInt("font_size_tier", v.coerceIn(0, 2)).apply()
+
+    fun resolveFontScale(): Float = when (fontSizeTier) {
+        0 -> 0.92f
+        2 -> 1.13f
+        else -> 1.00f
+    }
+
+    fun resolveKeyboardHeightDp(): Float = when (fontSizeTier) {
+        0 -> 228f
+        2 -> 258f
+        else -> 244f
+    }
+
+    fun resolveTopBarHeightDp(): Float = when (fontSizeTier) {
+        0 -> 44f
+        2 -> 52f
+        else -> 48f
+    }
+
+    /**
+     * Full-screen gesture bottom margin tier (v2 defaults to 0 = native flush-bottom 62px total height!):
+     * 0 = 紧凑贴底比例 (默认, 0dp 附加底栏, 仅保留同色系统手势条约 62px)
+     * 1 = 适中抬高 (14dp)
+     * 2 = 加高护指 (26dp)
+     */
+    var bottomChinTier: Int
+        get() = prefs.getInt("bottom_chin_tier_v2", 0).coerceIn(0, 2)
+        set(v) = prefs.edit().putInt("bottom_chin_tier_v2", v.coerceIn(0, 2)).apply()
+
+    fun resolveBottomChinDp(): Float = when {
+        !hyperOsBottomInsetFix -> 0f
+        bottomChinTier == 1 -> 14f
+        bottomChinTier == 2 -> 26f
+        else -> 0f
+    }
+
     var autoSpaceCnEn: Boolean
         get() = prefs.getBoolean("auto_space_cn_en", true)
         set(v) = prefs.edit().putBoolean("auto_space_cn_en", v).apply()
+
+    var doubleSpacePeriod: Boolean
+        get() = prefs.getBoolean("double_space_period", true)
+        set(v) = prefs.edit().putBoolean("double_space_period", v).apply()
 
     var fuzzyPinyin: Boolean
         get() = prefs.getBoolean("fuzzy_pinyin", true)
         set(v) = prefs.edit().putBoolean("fuzzy_pinyin", v).apply()
 
+    var typoCorrection: Boolean
+        get() = prefs.getBoolean("typo_correction", true)
+        set(v) = prefs.edit().putBoolean("typo_correction", v).apply()
+
     var userLearning: Boolean
         get() = prefs.getBoolean("user_learning", true)
         set(v) = prefs.edit().putBoolean("user_learning", v).apply()
+
+    var autoSyncHotwords: Boolean
+        get() = prefs.getBoolean("auto_sync_hotwords", true)
+        set(v) = prefs.edit().putBoolean("auto_sync_hotwords", v).apply()
+
+    var nextWordPrediction: Boolean
+        get() = prefs.getBoolean("next_word_prediction", true)
+        set(v) = prefs.edit().putBoolean("next_word_prediction", v).apply()
+
+    var traditionalChinese: Boolean
+        get() = prefs.getBoolean("traditional_chinese", false)
+        set(v) = prefs.edit().putBoolean("traditional_chinese", v).apply()
 
     var hapticFeedback: Boolean
         get() = prefs.getBoolean("haptic_feedback", true)
@@ -53,24 +510,109 @@ class ImePrefs(private val context: Context) {
         get() = prefs.getBoolean("foldable_centered_mode", true)
         set(v) = prefs.edit().putBoolean("foldable_centered_mode", v).apply()
 
+    /** 0 = Full width, 1 = Left one-handed, 2 = Right one-handed */
     var oneHandedMode: Int
         get() = prefs.getInt("one_handed_mode", 0)
-        set(v) = prefs.edit().putInt("one_handed_mode", v % 3).apply()
-
-    var useT9Layout: Boolean
-        get() = prefs.getBoolean("use_t9_layout", false)
-        set(v) = prefs.edit().putBoolean("use_t9_layout", v).apply()
+        set(v) = prefs.edit().putInt("one_handed_mode", v.coerceIn(0, 2)).apply()
 
     var asrModelTier: String
         get() {
-            val defaultTier = if (totalDeviceRamGb >= 6.8f) "sensevoice_229m" else "paraformer_79m"
-            return prefs.getString("asr_model_tier", defaultTier) ?: defaultTier
+            val hw = detectHardwareProfile()
+            // One-time v1.6.1 upgrade migration: automatically switch >=7.5GB phones off legacy 229M onto hardware-recommended large model!
+            if (!prefs.getBoolean("migrated_v162_soc_aware", false)) {
+                val curSaved = prefs.getString("asr_model_tier", null)
+                val isHighSoc = hw.cpuComputeClass == CpuComputeClass.TOP_FLAGSHIP ||
+                    hw.cpuComputeClass == CpuComputeClass.SUB_FLAGSHIP
+                if (isHighSoc && totalDeviceRamGb >= 7.5f && (curSaved == null || curSaved == "sensevoice_229m")) {
+                    prefs.edit()
+                        .putString("asr_model_tier", hw.primaryRecommendId)
+                        .putBoolean("migrated_v162_soc_aware", true)
+                        .apply()
+                    return hw.primaryRecommendId
+                } else {
+                    prefs.edit().putBoolean("migrated_v162_soc_aware", true).apply()
+                }
+            }
+            val saved = prefs.getString("asr_model_tier", null)
+            if (saved != null && ASR_MODEL_OPTIONS.any { it.id == saved }) return saved
+            return hw.primaryRecommendId
         }
-        set(v) = prefs.edit().putString("asr_model_tier", v).apply()
+        set(v) = prefs.edit()
+            .putString("asr_model_tier", v)
+            .putBoolean("migrated_v162_soc_aware", true)
+            .apply()
+
+    // Zero-Server Direct Cloud Speech API Configuration
+    var cloudAsrEnabled: Boolean
+        get() = prefs.getBoolean("cloud_asr_enabled", false)
+        set(v) = prefs.edit().putBoolean("cloud_asr_enabled", v).apply()
+
+    var cloudAsrProvider: String
+        get() = prefs.getString("cloud_asr_provider", "aliyun_bailian") ?: "aliyun_bailian"
+        set(v) = prefs.edit().putString("cloud_asr_provider", v).apply()
+
+    var cloudAsrEndpoint: String
+        get() = prefs.getString(
+            "cloud_asr_endpoint",
+            CLOUD_ASR_PRESETS.first().endpoint
+        ) ?: CLOUD_ASR_PRESETS.first().endpoint
+        set(v) = prefs.edit().putString("cloud_asr_endpoint", v.trim()).apply()
+
+    var cloudAsrModel: String
+        get() = prefs.getString(
+            "cloud_asr_model",
+            CLOUD_ASR_PRESETS.first().defaultModel
+        ) ?: CLOUD_ASR_PRESETS.first().defaultModel
+        set(v) = prefs.edit().putString("cloud_asr_model", v.trim()).apply()
+
+    var cloudAsrApiKey: String
+        get() = prefs.getString("cloud_asr_api_key", "") ?: ""
+        set(v) = prefs.edit().putString("cloud_asr_api_key", v.trim()).apply()
+
+    var asrEnabledLangs: Set<String>
+        get() {
+            val raw = prefs.getString("asr_enabled_langs_csv", "zh,en") ?: "zh,en"
+            val parsed = raw.split(',')
+                .map { it.trim().lowercase() }
+                .filter { it in VALID_ASR_LANG_CODES }
+                .toSet()
+            return if (parsed.isNotEmpty()) parsed else DEFAULT_ASR_LANGS
+        }
+        set(v) {
+            val clean = ALL_ASR_LANG_OPTIONS.map { it.first }.filter { it in v }
+            if (clean.isNotEmpty()) {
+                prefs.edit().putString("asr_enabled_langs_csv", clean.joinToString(",")).apply()
+            }
+        }
+
+    fun toggleAsrLang(langCode: String): Boolean {
+        if (langCode !in VALID_ASR_LANG_CODES) return false
+        val cur = asrEnabledLangs.toMutableSet()
+        return if (langCode in cur) {
+            if (cur.size <= 1) {
+                false
+            } else {
+                cur.remove(langCode)
+                asrEnabledLangs = cur
+                true
+            }
+        } else {
+            cur.add(langCode)
+            asrEnabledLangs = cur
+            true
+        }
+    }
+
+    fun formatEnabledAsrLangsLabel(): String {
+        val cur = asrEnabledLangs
+        return ALL_ASR_LANG_OPTIONS
+            .filter { it.first in cur }
+            .joinToString(" · ") { it.second }
+    }
 
     var idleUnloadMinutes: Int
-        get() = prefs.getInt("idle_unload_minutes", 3)
-        set(v) = prefs.edit().putInt("idle_unload_minutes", v.coerceIn(0, 30)).apply()
+        get() = prefs.getInt("idle_unload_minutes_v2", 15)
+        set(v) = prefs.edit().putInt("idle_unload_minutes_v2", v.coerceIn(0, 60)).apply()
 
     var cpuThreadMode: Int
         get() = prefs.getInt("cpu_thread_mode", 0)
@@ -79,12 +621,20 @@ class ImePrefs(private val context: Context) {
     fun resolveOptimalThreads(): Int {
         if (cpuThreadMode in 1..8) return cpuThreadMode
         val cores = Runtime.getRuntime().availableProcessors()
+        val cpuClass = runCatching { detectHardwareProfile().cpuComputeClass }.getOrDefault(CpuComputeClass.SUB_FLAGSHIP)
         return when {
-            cores >= 8 && totalDeviceRamGb >= 7.2f -> 4
-            cores >= 6 && totalDeviceRamGb >= 5.2f -> 3
+            cpuClass == CpuComputeClass.TOP_FLAGSHIP && cores >= 8 && totalDeviceRamGb >= 7.5f -> 6
+            cpuClass == CpuComputeClass.SUB_FLAGSHIP && cores >= 8 && totalDeviceRamGb >= 7.2f -> 5
+            cpuClass == CpuComputeClass.MID_DOTPROD && cores >= 6 && totalDeviceRamGb >= 5.2f -> 4
+            cores >= 8 -> 3
+            cores >= 6 -> 3
             else -> 2
         }
     }
+
+    var streamingVoiceEnabled: Boolean
+        get() = prefs.getBoolean("streaming_voice_enabled", true)
+        set(v) = prefs.edit().putBoolean("streaming_voice_enabled", v).apply()
 
     var pauseMergeMaxGapSec: Float
         get() = prefs.getFloat("pause_merge_gap_sec", 1.90f)
