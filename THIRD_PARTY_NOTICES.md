@@ -1,6 +1,6 @@
 # Third-Party Open-Source Notices
 
-CrispType (轻言) original source code, architecture, disfluency pipeline, and UI renderer are licensed under **MITNC-1.1** (`LicenseRef-MITNC-1.1`, see [`LICENSE`](LICENSE)).
+CrispType (轻言) original source code, architecture, disfluency pipeline, and UI renderer are licensed under the **MIT + No Capture License (`MITNC-1.1`, `LicenseRef-MITNC-1.1`)** (see [`LICENSE`](LICENSE)).
 
 All pre-bundled third-party libraries and lexicon datasets distributed with CrispType use permissive licenses (**Apache-2.0**, **MIT**, and **The Unlicense**) with **zero GPL/AGPL/CC-BY-SA copyleft data bundled**:
 

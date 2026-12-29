@@ -147,8 +147,8 @@ object LocalInputStats {
         val gap = if (lastTypingUptimeMs > 0L) now - lastTypingUptimeMs else -1L
         val activeAddMs = when {
             b.units == 0 && b.enLetters == 0 -> 0L
-            gap in 1L..4500L -> gap
-            else -> 620L
+            gap in 1L..4500L -> maxOf(gap, b.units * 180L)
+            else -> (b.units.coerceAtLeast(1) * 450L).coerceIn(650L, 4500L)
         }
         if (b.units > 0 || b.enLetters > 0) {
             lastTypingUptimeMs = now
@@ -232,8 +232,8 @@ object LocalInputStats {
             ((vUnits * 60_000.0) / vMs).roundToInt().coerceIn(1, 999)
         } else 0
 
-        val tSpeed = if (tMs >= 600L && tUnits > 0L) {
-            ((tUnits * 60_000.0) / tMs).roundToInt().coerceIn(1, 999)
+        val tSpeed = if (tMs >= 2400L && tUnits >= 4L) {
+            ((tUnits * 60_000.0) / tMs).roundToInt().coerceIn(1, 600)
         } else 0
 
         val enLex = maxOf(enW, (enL + 3L) / 4L)
