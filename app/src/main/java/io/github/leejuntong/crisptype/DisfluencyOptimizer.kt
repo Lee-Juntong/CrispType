@@ -29,7 +29,7 @@ object DisfluencyOptimizer {
 
     // Supports period '。' between repair clauses so live streaming self-correction works mid-utterance
     private val SELF_REPAIR_WEEKDAY_RE = Regex(
-        "((?:周|星期|礼拜)[一二三四五六日天])[，,、。\\s]*(?:呃|嗯|啊|额|哦)*[，,、。\\s]*(?:不对|不是|说错了|应该是)[，,、。\\s]*((?:周|星期|礼拜)[一二三四五六日天])"
+        "((?:周|星期|礼拜)[一二三四五六日天])[^，,。！？!?]{0,4}[，,、。\\s]*(?:呃|嗯|啊|额|哦)*[，,、。\\s]*(?:不对|不是|说错了|应该是)[，,、。\\s]*((?:周|星期|礼拜)[一二三四五六日天])"
     )
     private val SELF_REPAIR_TIME_RE = Regex(
         "([0-9一二三四五六七八九十两半]+[点号月日天个次份])[，,、。\\s]*(?:呃|嗯|啊|额|哦)*[，,、。\\s]*(?:不对|不是|说错了|应该是)[，,、。\\s]*([0-9一二三四五六七八九十两半]+[点号月日天个次份])"
@@ -39,7 +39,7 @@ object DisfluencyOptimizer {
     )
 
     private val HEDGE_CLUSTER_RE = Regex(
-        "(觉得|感觉|认为|想)吧[，,、\\s]*(?:[呃嗯唔额诶欸唉]+[，,、\\s]*)?(?:那个[，,、\\s]*)?(?=[我你他她它我们你们他们大家可先今明后这那])"
+        "(觉得|觉着|感觉|认为|想)吧[，,、\\s]*(?:[呃嗯唔额诶欸唉]+[，,、\\s]*)?(?:那个[，,、\\s]*)?(?=[我你他她它我们你们他们大家可先今明后这那])"
     )
 
     // Clause-medial hesitation demonstrative cluster: e.g. "读那个呃手机的配置" -> "读手机的配置", "然后呃那个对于" -> "然后对于"
@@ -83,7 +83,7 @@ object DisfluencyOptimizer {
 
     // 3. Inline `额` with full dictionary guard (`金额/名额/额度/额外/额头/超额/份额/限额/全额/差额/定额/配额/税额/余额/面额/巨额/高额/小额/总额/数额/足额/空额/匾额/烂额/加额/扶额`)
     private val VOCAL_INLINE_E_FOREHEAD_GUARDED_RE = Regex(
-        "(?<![金名超份限全差定配税余面巨高小总数足空匾烂加扶抚低满缺定营业成交销售投资贷款])[额]+(?![度外头满骨角叶济尔敏])[，,、\\s]*"
+        "(?<![金名超份限全差定配税余面巨高小总数足空匾扁牌横烂加扶抚低满缺营业成交销售投资贷款])[额]+(?![度外头满骨角叶济尔敏])[，,、\\s]*"
     )
 
     // 4. Inline `唔` (only stripped when Cantonese `yue` is NOT active, since `唔` means "not" in Cantonese!)
@@ -132,7 +132,8 @@ object DisfluencyOptimizer {
         "lora" to "LoRA", "gguf" to "GGUF", "agent" to "Agent",
         "mcp" to "MCP", "rag" to "RAG", "labubu" to "Labubu",
         "oneui" to "OneUI", "coloros" to "ColorOS", "originos" to "OriginOS",
-        "magicos" to "MagicOS", "harmonyos" to "HarmonyOS"
+        "magicos" to "MagicOS", "harmonyos" to "HarmonyOS",
+        "zoom" to "Zoom", "readme" to "README", "mitnc" to "MITNC"
     )
 
     private val BILINGUAL_HOMOPHONE_RULES = listOf(

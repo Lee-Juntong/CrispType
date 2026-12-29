@@ -168,7 +168,7 @@ class HyperOsKeyCapView(
         val h = height.toFloat()
         if (w <= 2f || h <= 2f) return
 
-        val padH = dp(2.6f)
+        val padH = if (w < dp(31f)) dp(1.65f) else dp(2.6f)
         val padTop = dp(2.8f)
         val padBot = dp(3.8f)
         val shadowOffset = dp(1.1f)
