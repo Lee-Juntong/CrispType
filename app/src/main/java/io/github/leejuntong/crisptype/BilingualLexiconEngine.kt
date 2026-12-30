@@ -339,9 +339,9 @@ class BilingualLexiconEngine(private val context: Context) {
                 context.assets.open("cn_lexicon.tsv").use { ins ->
                     BufferedReader(InputStreamReader(ins, Charsets.UTF_8), 65536).useLines { lines ->
                         for (line in lines) {
-                            val t1 = line.indexOf('	')
+                            val t1 = line.indexOf('\t')
                             if (t1 <= 0) continue
-                            val t2 = line.indexOf('	', t1 + 1)
+                            val t2 = line.indexOf('\t', t1 + 1)
                             if (t2 <= t1) continue
                             val word = line.substring(t1 + 1, t2)
                             if (word.length != 1) continue
@@ -470,7 +470,7 @@ class BilingualLexiconEngine(private val context: Context) {
                 val existingCn = File(dir, ONLINE_HOTWORDS_CN)
                 if (existingCn.exists()) {
                     existingCn.forEachLine(Charsets.UTF_8) { line ->
-                        val p = line.split('	')
+                        val p = line.split('\t')
                         if (p.size >= 3) cnHot[p[1] to p[0]] = (p[2].toIntOrNull() ?: 18_500).coerceAtMost(22_000)
                     }
                 }
@@ -525,7 +525,7 @@ class BilingualLexiconEngine(private val context: Context) {
                     continue
                 }
                 if (!inBody || s.isEmpty() || s.startsWith("#") || s.startsWith("---")) continue
-                val cols = s.split('	').map { it.trim() }
+                val cols = s.split('\t').map { it.trim() }
                 val w = cols[0]
                 if (w.length !in 2..10) continue
                 if (w.any { it.code !in 0x4E00..0x9FFF }) continue
@@ -589,7 +589,7 @@ class BilingualLexiconEngine(private val context: Context) {
                     continue
                 }
                 if (!inBody || s.isEmpty() || s.startsWith("#") || s.startsWith("---")) continue
-                val cols = s.split('	')
+                val cols = s.split('\t')
                 val word = cols[0].trim()
                 if (word.length !in 2..28 || word.any { it.code > 127 }) continue
                 val key = word.lowercase().filter { it.isLetterOrDigit() }
@@ -682,9 +682,9 @@ class BilingualLexiconEngine(private val context: Context) {
                                         continue
                                     }
                                     if (!inBody || s.isEmpty() || s.startsWith("#")) continue
-                                    val t1 = s.indexOf('	')
+                                    val t1 = s.indexOf('\t')
                                     if (t1 <= 0) continue
-                                    val t2 = s.indexOf('	', t1 + 1)
+                                    val t2 = s.indexOf('\t', t1 + 1)
                                     val w = s.substring(0, t1).trim()
                                     if (w.length !in 1..8) continue
                                     val pyRaw = (if (t2 > t1) s.substring(t1 + 1, t2) else s.substring(t1 + 1)).trim()
@@ -736,7 +736,7 @@ class BilingualLexiconEngine(private val context: Context) {
                                 continue
                             }
                             if (!inBody || s.isEmpty() || s.startsWith("#")) continue
-                            val cols = s.split('	')
+                            val cols = s.split('\t')
                             val w = cols[0].trim()
                             if (w.length !in 2..6) continue
                             if (w.any { it.code !in 0x4E00..0x9FFF }) continue
@@ -1266,6 +1266,11 @@ class BilingualLexiconEngine(private val context: Context) {
             val prev = mergedCn[k] ?: -1
             if (cwt > prev) mergedCn[k] = cwt
         }
+        MandarinLexiconCalibration.forEachModernSingleChar { py, wStr, swt ->
+            val k = py to wStr
+            val prev = mergedCn[k] ?: -1
+            if (swt > prev) mergedCn[k] = swt
+        }
         // Build primary single-character pinyin map for auto-annotating custom & speech hotwords
         for ((pair, wt) in mergedCn) {
             val py = pair.first
@@ -1464,7 +1469,9 @@ class BilingualLexiconEngine(private val context: Context) {
     private fun applyCustomPhrasesToMaps() {
         synchronized(lock) {
             for (rec in userCustomPhrases.values) {
-                injectCustomPhraseLocked(rec.segmentedPinyin, rec.word, 240_000 + rec.count * 25_000)
+                if (rec.count >= 2) {
+                    injectCustomPhraseLocked(rec.segmentedPinyin, rec.word, 165_000 + min(80_000, rec.count * 20_000))
+                }
             }
         }
     }
@@ -1633,53 +1640,86 @@ class BilingualLexiconEngine(private val context: Context) {
         }
         var bonus = 0
         if (bestQ != null && bestQ.count > 0) {
-            val recencyRank = (28_000L - (learningSeqCounter - bestQ.lastSeq).coerceAtLeast(0L) * 400L).coerceIn(2_000L, 28_000L).toInt()
-            bonus += 240_000 + (ln(1.0 + bestQ.count) * 48_000.0).toInt() + recencyRank
+            val recencyRank = (24_000L - (learningSeqCounter - bestQ.lastSeq).coerceAtLeast(0L) * 400L).coerceIn(1_500L, 24_000L).toInt()
+            bonus += when (bestQ.count) {
+                1 -> 28_000 + recencyRank / 4
+                2 -> 78_000 + recencyRank / 2
+                else -> 155_000 + (ln(1.0 + bestQ.count) * 40_000.0).toInt() + recencyRank
+            }
         }
-        val gStat = userWordStats[word]
-        if (gStat != null && gStat.count > 0) {
-            bonus += min(65_000, (ln(1.0 + gStat.count) * 18_000.0).toInt())
+        // CRITICAL (v2.3.0): Never apply query-blind `userWordStats` to single Chinese characters (`word.length == 1`),
+        // otherwise high-frequency characters (`说`, `和`, `不`, `么`, `大`, `都`, `着`) leak global counts onto archaic
+        // polyphone readings (`yue -> 说`, `shui -> 说`, `huo -> 和`, `dun -> 不`, `ma -> 么`, `dai -> 大`, `du -> 都`)!
+        if (word.length >= 2) {
+            val gStat = userWordStats[word]
+            if (gStat != null && gStat.count > 0) {
+                bonus += min(12_000, (ln(1.0 + gStat.count) * 3_500.0).toInt())
+            }
         }
         return bonus
     }
 
     /**
-     * Contextual Bigram Language-Model Bonus `P(word | prevWord)`:
-     * Reranks candidates dynamically based on the word immediately preceding the cursor!
+     * Contextual Bigram Language-Model Bonus `P(word | prevWord)` (v2.3.0):
+     * - Progressive user-bigram curve so 1 accidental selection never locks an uncommon word at #1.
+     * - Eliminates cross-word `tail1` suffix gluing (`打字`+`dian`->`典`, `时候`+`bu`->`补`, `逗号`+`yi`->`衣`)
+     *   whenever `prev` is already a multi-character word, and guards single-char `prev` against low-weight polyphones.
      */
     private fun computeContextBigramBonus(
         prevWord: String?,
         candidateWord: String,
-        contMap: HashMap<String, MutableList<WordEntry>>
+        contMap: HashMap<String, MutableList<WordEntry>>,
+        candidateBaseWeight: Int = 20_000
     ): Int {
         val prev = prevWord?.trim().orEmpty()
         if (prev.isEmpty() || candidateWord.isEmpty()) return 0
+        if (candidateWord.length == 1 && candidateBaseWeight < 2_500) return 0
 
         userBigramStats[prev]?.get(candidateWord)?.let { st ->
-            return 210_000 + min(80_000, st.count * 20_000)
+            return when (st.count) {
+                1 -> 24_000
+                2 -> 64_000
+                else -> 115_000 + min(75_000, (st.count - 2) * 18_000)
+            }
         }
         val curList = DEFAULT_CN_BIGRAMS[prev]
         if (curList != null) {
             val idx = curList.indexOf(candidateWord)
-            if (idx >= 0) return (135_000 - idx * 6_000).coerceAtLeast(65_000)
+            if (idx >= 0) {
+                val cap = if (candidateWord.length == 1) 52_000 else 92_000
+                return (cap - idx * 4_500).coerceAtLeast(22_000)
+            }
         }
         val staticMmapBonus = BinaryMmapLexicon.queryStaticBigramBonus(context, prev, candidateWord)
         if (staticMmapBonus > 0) {
-            return (78_000 + staticMmapBonus).coerceAtMost(142_000)
+            val base = if (candidateWord.length == 1) 24_000 + staticMmapBonus / 2 else 52_000 + staticMmapBonus
+            return base.coerceAtMost(if (candidateWord.length == 1) 48_000 else 110_000)
         }
         if (prev.length >= 2) {
             val tail2 = prev.takeLast(2)
             DEFAULT_CN_BIGRAMS[tail2]?.let { list2 ->
                 val idx2 = list2.indexOf(candidateWord)
-                if (idx2 >= 0) return (115_000 - idx2 * 6_000).coerceAtLeast(55_000)
+                if (idx2 >= 0) {
+                    val cap2 = if (candidateWord.length == 1) 42_000 else 80_000
+                    return (cap2 - idx2 * 4_500).coerceAtLeast(18_000)
+                }
             }
             contMap[tail2]?.firstOrNull { it.word == candidateWord }?.let { ce ->
-                return 95_000 + min(45_000, ce.weight / 3)
+                if (candidateWord.length >= 2 || (ce.weight >= 18_000 && candidateBaseWeight >= 4_000)) {
+                    val maxB = if (candidateWord.length == 1) 26_000 else 65_000
+                    return (18_000 + ce.weight / 3).coerceAtMost(maxB)
+                }
             }
+            // Do NOT fall through to `tail1` when `prev` is already a >=2-char closed word!
+            return 0
         }
-        val tail1 = prev.takeLast(1)
-        contMap[tail1]?.firstOrNull { it.word == candidateWord }?.let { ce ->
-            return 72_000 + min(40_000, ce.weight / 4)
+        // `prev.length == 1`: only gently boost genuine high-frequency 2-char collocations (`这`+`个`, `中`+`心`, `好`+`像`)
+        if (candidateBaseWeight >= 6_000) {
+            contMap[prev]?.firstOrNull { it.word == candidateWord }?.let { ce ->
+                if (ce.weight >= 24_000) {
+                    return min(22_000, ce.weight / 3)
+                }
+            }
         }
         return 0
     }
@@ -1896,13 +1936,16 @@ class BilingualLexiconEngine(private val context: Context) {
             c: Candidate,
             queryCompactKey: String = compactNoQuote,
             querySegKey: String = segJoined,
-            applyContextBigram: Boolean = true
+            applyContextBigram: Boolean = true,
+            rawLexWeight: Int = 20_000
         ) {
             if (c.text.isEmpty() || c.text.all { it.code < 128 }) return
             val uBoost = computeUserBoostScore(queryCompactKey, querySegKey, c.text)
-            val ctxBoost = if (applyContextBigram) computeContextBigramBonus(prevCommittedWord, c.text, contMap) else 0
+            val ctxBoost = if (applyContextBigram) {
+                computeContextBigramBonus(prevCommittedWord, c.text, contMap, rawLexWeight)
+            } else 0
             val finalScore = if (c.consumedLen < fullLen) {
-                // Strict Full-Span Precedence (v2.2.0): partial 1-char prefix fallbacks (`d -> 的` on `dz`)
+                // Strict Full-Span Precedence (v2.2.0+): partial 1-char prefix fallbacks (`d -> 的` on `dz`)
                 // never jump ahead of full-span multi-initial words (`>= 920,000`), even with heavy user history!
                 val scaledPartialBoost = min(48_000, (uBoost + ctxBoost) / 8)
                 min(760_000, c.score + scaledPartialBoost)
@@ -1918,19 +1961,28 @@ class BilingualLexiconEngine(private val context: Context) {
 
         var hasExactQuanpinHit = false
 
-        // TIER 1 (1,260,000 .. 1,540,000): Exact Complete Quanpin Words & Single Characters (`ye -> 也` Guaranteed #1!)
+        // TIER 1 (1,280,000 .. 1,570,000): Exact Complete Quanpin Words & Single Characters (`ye -> 也` Guaranteed #1!)
+        // Multi-syllable real dictionary words start at 1,325,000 so genuine phrases always beat 1+1 Viterbi stitches (1,310,000).
+        val exactSylBase = if (segs.size >= 2) 1_325_000 else 1_280_000
+        val exactCompactBase = if (segs.size >= 2) 1_320_000 else 1_275_000
         exactSyl[segJoined]?.let { list ->
             hasExactQuanpinHit = true
             val maxItems = if (segs.size == 1) 42 else 20
             for ((idx, e) in list.take(maxItems).withIndex()) {
-                putCnCandidate(Candidate(e.word, fullLen, 1_280_000 + min(e.weight, 245_000) - idx * 30))
+                putCnCandidate(
+                    c = Candidate(e.word, fullLen, exactSylBase + min(e.weight, 245_000) - idx * 30),
+                    rawLexWeight = e.weight
+                )
             }
         }
         exactCompact[compactNoQuote]?.let { list ->
             hasExactQuanpinHit = true
             val maxItems = if (segs.size == 1) 42 else 16
             for ((idx, e) in list.take(maxItems).withIndex()) {
-                putCnCandidate(Candidate(e.word, fullLen, 1_275_000 + min(e.weight, 245_000) - idx * 35))
+                putCnCandidate(
+                    c = Candidate(e.word, fullLen, exactCompactBase + min(e.weight, 245_000) - idx * 35),
+                    rawLexWeight = e.weight
+                )
             }
         }
 
@@ -1940,7 +1992,7 @@ class BilingualLexiconEngine(private val context: Context) {
         if (segs.size >= 2 && (allValidQuanpin || segs.size >= 3)) {
             val composed = composeViterbiSentence(segs, prevCommittedWord, exactSyl, mixedBkt, singleInit, contMap)
             if (!composed.isNullOrEmpty() && composed.length >= 2) {
-                val baseViterbi = if (allValidQuanpin) 1_315_000 else 1_045_000
+                val baseViterbi = if (allValidQuanpin) 1_310_000 else 1_045_000
                 putCnCandidate(Candidate(composed, fullLen, baseViterbi))
             }
         }
@@ -2684,8 +2736,10 @@ class BilingualLexiconEngine(private val context: Context) {
         userQueryWordStats["$compact\t$cleanWord"] = UserWordStat(rec.count + 1, seq)
         userQueryWordStats["$cleanPy\t$cleanWord"] = UserWordStat(rec.count + 1, seq)
 
-        synchronized(lock) {
-            injectCustomPhraseLocked(cleanPy, cleanWord, 250_000 + rec.count * 30_000)
+        if (rec.count >= 2) {
+            synchronized(lock) {
+                injectCustomPhraseLocked(cleanPy, cleanWord, 165_000 + min(80_000, rec.count * 20_000))
+            }
         }
         saveUserLearningAsync()
     }
