@@ -36,8 +36,8 @@ class HyperOsKeyCapView(
     var isActiveHighlight: Boolean = false,
     var isVoiceRecordingActive: Boolean = false,
     var isBilingualCnMode: Boolean = true,
-    var bottomLeftRadiusDp: Float = 8.5f,
-    var bottomRightRadiusDp: Float = 8.5f,
+    var bottomLeftRadiusDp: Float = 7.2f,
+    var bottomRightRadiusDp: Float = 7.2f,
     var onPressFeedback: (() -> Unit)? = null,
     var onTap: (() -> Unit)? = null,
     var onSwipeUpOrHold: (() -> Unit)? = null
@@ -160,10 +160,10 @@ class HyperOsKeyCapView(
         val h = height.toFloat()
         if (w <= 2f || h <= 2f) return
 
-        val padH = if (w < dp(31f)) dp(1.65f) else dp(2.6f)
-        val padTop = dp(2.8f)
-        val padBot = dp(3.8f)
-        val shadowOffset = dp(1.1f)
+        val padH = if (w < dp(30f)) dp(1.45f) else dp(1.95f)
+        val padTop = dp(2.25f)
+        val padBot = dp(3.05f)
+        val shadowOffset = dp(0.95f)
 
         val accentBlue = if (isDarkTheme) Color.parseColor("#3B82F6") else Color.parseColor("#2563EB")
         val accentPressed = if (isDarkTheme) Color.parseColor("#2563EB") else Color.parseColor("#1D4ED8")
@@ -201,7 +201,7 @@ class HyperOsKeyCapView(
         }
         val subColor = if (isDarkTheme) Color.parseColor("#8A92A2") else Color.parseColor("#949BA7")
 
-        val rTop = dp(8.5f)
+        val rTop = dp(7.2f)
         val rBl = dp(bottomLeftRadiusDp)
         val rBr = dp(bottomRightRadiusDp)
         val radii = floatArrayOf(rTop, rTop, rTop, rTop, rBr, rBr, rBl, rBl)
@@ -251,43 +251,50 @@ class HyperOsKeyCapView(
 
                 val isSingleLower = primaryText.length == 1 && primaryText[0] in 'a'..'z'
 
+                // Top-right corner secondary symbol hint (leaves optical center open & balanced!)
                 if (subText.isNotEmpty()) {
                     subPaint.color = if (glowFactor > 0.1f) accentBlue else subColor
-                    subPaint.textSize = sp(11.2f + dragUpProgress * 2.2f)
-                    canvas.drawText(subText, cx, cardRect.top + dp(13.2f), subPaint)
+                    subPaint.textSize = sp(10.5f + dragUpProgress * 2.0f)
+                    val cornerOffsetX = (cardRect.width() * 0.25f).coerceIn(dp(5.5f), dp(11.0f))
+                    canvas.drawText(subText, cx + cornerOffsetX, cardRect.top + dp(11.6f), subPaint)
+                }
 
-                    primaryPaint.color = txtColor
-                    primaryPaint.alpha = primaryAlpha
-                    primaryPaint.textSize = if (isSingleLower) sp(23.5f) else sp(22.5f)
-                    val fm = primaryPaint.fontMetrics
-                    val yShift = if (isSingleLower) dp(3.8f) else dp(4.6f)
-                    val textBase = cy + yShift - (fm.ascent + fm.descent) / 2f
-                    canvas.drawText(primaryText, cx, textBase, primaryPaint)
-                    primaryPaint.alpha = 255
+                if (primaryText == "," || primaryText == "，") {
+                    drawCommaVector(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = cy + dp(1.0f),
+                        color = txtColor,
+                        alphaInt = primaryAlpha,
+                        isFullWidthCn = (primaryText == "，")
+                    )
                 } else if (primaryText == "。") {
                     iconStrokePaint.color = txtColor
                     iconStrokePaint.alpha = primaryAlpha
-                    iconStrokePaint.strokeWidth = dp(2.05f)
-                    canvas.drawCircle(cx, cy + dp(3.8f), dp(3.35f), iconStrokePaint)
+                    iconStrokePaint.strokeWidth = dp(2.15f)
+                    canvas.drawCircle(cx, cy + dp(1.4f), dp(3.55f), iconStrokePaint)
                     iconStrokePaint.alpha = 255
                 } else if (primaryText == ".") {
-                    fillPaint.color = txtColor
-                    fillPaint.alpha = primaryAlpha
-                    canvas.drawCircle(cx, cy + dp(4.2f), dp(2.35f), fillPaint)
-                    fillPaint.alpha = 255
-                } else if (primaryText == "," || primaryText == "，") {
-                    actionTextPaint.color = txtColor
-                    actionTextPaint.alpha = primaryAlpha
-                    actionTextPaint.textSize = sp(23.5f)
-                    val fm = actionTextPaint.fontMetrics
-                    val textBase = cy + dp(1.5f) - (fm.ascent + fm.descent) / 2f
-                    canvas.drawText(",", cx, textBase, actionTextPaint)
-                    actionTextPaint.alpha = 255
+                    iconFillPaint.color = txtColor
+                    iconFillPaint.alpha = primaryAlpha
+                    canvas.drawCircle(cx, cy + dp(2.0f), dp(2.65f), iconFillPaint)
+                    iconFillPaint.alpha = 255
+                } else if (subText.isNotEmpty()) {
+                    primaryPaint.color = txtColor
+                    primaryPaint.alpha = primaryAlpha
+                    primaryPaint.textSize = if (isSingleLower) sp(23.6f) else sp(22.6f)
+                    val fm = primaryPaint.fontMetrics
+                    val yShift = if (isSingleLower) dp(1.4f) else dp(1.9f)
+                    val textBase = cy + yShift - (fm.ascent + fm.descent) / 2f
+                    canvas.drawText(primaryText, cx, textBase, primaryPaint)
+                    primaryPaint.alpha = 255
                 } else {
-                    val paintToUse = if (isFuncKey && primaryText.length >= 2) actionTextPaint else primaryPaint
+                    val paintToUse = if (isFuncKey) actionTextPaint else primaryPaint
                     paintToUse.color = txtColor
                     paintToUse.alpha = primaryAlpha
                     paintToUse.textSize = when {
+                        primaryText == "符" -> sp(16.2f)
+                        primaryText == "123" -> sp(15.4f)
                         primaryText.length == 1 -> sp(20.5f)
                         primaryText.length <= 4 -> sp(15.2f)
                         else -> sp(13.8f)
@@ -363,6 +370,49 @@ class HyperOsKeyCapView(
         val fm = floatTextPaint.fontMetrics
         val base = centerY - (fm.ascent + fm.descent) / 2f
         canvas.drawText(sym, cx, base, floatTextPaint)
+    }
+
+    /**
+     * High-legibility custom vector Comma (`，` / `,`):
+     * Replaces tiny font baseline specks with a balanced ~9.2dp teardrop head + sweeping curved tail
+     * optically centered inside the keycap.
+     */
+    private fun drawCommaVector(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        color: Int,
+        alphaInt: Int,
+        isFullWidthCn: Boolean
+    ) {
+        val r = if (isFullWidthCn) dp(2.55f) else dp(2.30f)
+        val headX = cx + dp(0.35f)
+        val headY = cy - dp(1.85f)
+
+        iconFillPaint.color = color
+        iconFillPaint.alpha = alphaInt
+        canvas.drawCircle(headX, headY, r, iconFillPaint)
+
+        iconPath.reset()
+        iconPath.moveTo(headX + r * 0.92f, headY + r * 0.10f)
+        iconPath.cubicTo(
+            headX + r * 1.05f, headY + dp(3.1f),
+            headX - dp(0.45f), headY + dp(5.6f),
+            headX - dp(2.35f), headY + dp(6.75f)
+        )
+        iconPath.cubicTo(
+            headX - dp(2.85f), headY + dp(6.95f),
+            headX - dp(3.05f), headY + dp(6.20f),
+            headX - dp(2.45f), headY + dp(5.65f)
+        )
+        iconPath.cubicTo(
+            headX - dp(1.05f), headY + dp(4.35f),
+            headX - r * 0.25f, headY + dp(2.25f),
+            headX - r * 0.45f, headY + r * 0.45f
+        )
+        iconPath.close()
+        canvas.drawPath(iconPath, iconFillPaint)
+        iconFillPaint.alpha = 255
     }
 
     private fun drawShiftOrCapsVector(canvas: Canvas, cx: Float, cy: Float, color: Int) {

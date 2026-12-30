@@ -13,8 +13,8 @@
 [![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%2F%20No%20Relay-10B981?style=flat-square)](#数据去向架构)
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1%20(MIT%20%2B%20No%20Capture)-F59E0B?style=flat-square)](LICENSE)
 
-**简体中文**：[设计初衷](#为什么做轻言) · [数据去向架构](#数据去向架构) · [v2.2 核心特性](#核心特性) · [7 档离线语音](#7-档端侧离线语音矩阵) · [下载与构建](#下载与安装) · [许可证](#许可证)  
-**English**: [Why CrispType](#why-crisptype) · [Data-Flow Architecture](#data-flow-architecture) · [v2.2 Key Features](#key-features) · [7-Tier Offline ASR](#7-tier-on-device-asr-matrix) · [Install & Build](#installation--reproducible-build) · [License](#license)
+**简体中文**：[设计初衷](#为什么做轻言) · [数据去向架构](#数据去向架构) · [v2.3 核心特性](#核心特性) · [7 档离线语音](#7-档端侧离线语音矩阵) · [下载与构建](#下载与安装) · [许可证](#许可证)  
+**English**: [Why CrispType](#why-crisptype) · [Data-Flow Architecture](#data-flow-architecture) · [v2.3 Key Features](#key-features) · [7-Tier Offline ASR](#7-tier-on-device-asr-matrix) · [Install & Build](#installation--reproducible-build) · [License](#license)
 
 </div>
 
@@ -24,7 +24,7 @@
 
 **轻言（CrispType）的目标很纯粹：做一款不绑定任何应用生态、端侧算力拉满、且让用户 100% 看清每一字节数据去向的独立跨应用输入法。**
 
-| 核心维度 | 轻言 CrispType `v2.2` | 传统商业联网输入法 | 单一生态绑定输入法 |
+| 核心维度 | 轻言 CrispType `v2.3` | 传统商业联网输入法 | 单一生态绑定输入法 |
 | :--- | :--- | :--- | :--- |
 | **按键与个人词频** | **100% 留存本机应用沙箱**，支持本地 `.zip` 离线备份恢复 | 默认同步云端账号体系与行为画像 | 依附宿主生态云端同步 |
 | **语音识别主引擎** | **79MB–2.24GB 7 档本地离线大模型** + 退格改词本机热词进化 | 强依赖厂商私有云端语音服务 | 强依赖平台自有云端服务 |
@@ -66,9 +66,9 @@ flowchart LR
 
 ## 核心特性
 
-### 0. 主流简拼词序校准、零冗余像素对齐键盘与 Bento 面板焕新（`v2.2` 全新升级）
-- **双声母/多声母简拼词序校准与单字越级拦截**：建立完整音节跨度匹配严格优先于单字前缀回退的不变量（输入 `dz` 绝不会因「的」的历史高频而单字越级占首位），并全面校准日常口语核心词频（`dz → 打字/地址/电子/导致`、`zj → 自己/最近/直接`、`ds → 但是/都是/多少`、`sj → 时间/手机/数据`、`wl → 为了/未来/网络`）。
-- **零冗余功能键与二级面板全系重绘**：底栏精简为 6 键像素级对齐布局（`?123` 与 `⇧`、`↵` 与 `⌫` 纵向严丝合缝，空格加宽 35%）；顶栏整合为 `⊞ 快捷控制 | 😊 表情颜文字 | 📋 剪贴板 | I↔ 光标编辑` 四大无重叠入口；二级面板全面升级为 **3×2 Bento 快捷控制卡片**（支持一键开关数字专行）、**无白框悬浮 605 Emoji + 160 贴纸胶囊颜文字 + 底栏分段坞站**、**三栏分体数字与滑动符号盘**及**正交十字对称光标编辑盘**。
+### 0. 8105 现代通用字频校准、26 键黄金比例大逗号与一键双栏符号库（`v2.3` 全新升级）
+- **8105 现代字频重标定、多音字跨音节隔离与简拼词序校准**：基于现代通用规范 8105 字频标准与口语习惯校准全部 414 个音节前 8 位常用单字与日常高频词组；单字自学习严格绑定当前输入拼音（彻底杜绝高频单字累计后污染生僻多音读音），关闭双字词后的跨词尾字强行续词，并保证多音节完整简拼严格优先于单字前缀回退（`dz → 打字/地址/电子/导致`、`zj → 自己/最近/直接`）。
+- **26 键黄金比例大逗号布局与双栏锁定符号面板**：左下角配备免长按一键直达「**符**」独立按键（左侧 8 大分类导航轨 + 右侧宽幅网格 + 底部「**🔒 锁定**」连续输入开关）与独立「**123**」分体九宫格数字键；空格两侧「**，**」「**。**」升级为加宽主色白键（逗号加宽 **26%** 并采用定制光学居中矢量大逗号字形）；三排 26 字母统一等宽错位排布，角标移至右上角，候选展开面板新增左侧「**全部 / 单字 / 二字 / 多字**」快速筛选栏。
 
 ### 1. 五大双拼方案、单缓冲区中英混输与堆外 `mmap` 二元词库（`v2.0` 全新升级）
 - **全拼 + 五大主流双拼 100% 音节覆盖**：内置 **全拼（默认）、小鹤双拼、自然码、微软双拼、通用双拼（`; = ing`）、智能 ABC**，覆盖全部 415 个标准拼音音节，在采用 `;` 键的方案下自动呈现第二行独立 `;` 键帽。
@@ -107,11 +107,11 @@ flowchart LR
 
 ## 下载与安装
 
-1. 前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) 下载最新的 `CrispType-android-arm64-v2.2.0.apk`（支持 Android 8.0 – Android 16 的 `arm64-v8a` 设备）。
+1. 前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) 下载最新的 `CrispType-android-arm64-v2.3.0.apk`（支持 Android 8.0 – Android 16 的 `arm64-v8a` 设备）。
 2. 安装后打开桌面 **「轻言 CrispType」** 应用，按向导依次点击 **「1. 启用输入法」** 与 **「2. 切换为轻言」**。
 3. 如需离线语音输入，在设置页「语音输入与模型管理」中点选任意带 **`推荐`** 标记的模型即可一键下载至本机。
 
-> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`）。从旧版直接覆盖安装即可无缝升级至 `v2.2.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
+> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`）。从旧版直接覆盖安装即可无缝升级至 `v2.3.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
 
 ## 从源码构建
 
@@ -152,7 +152,7 @@ Mobile keyboard users often face a trade-off: keyboards tied to a single super-a
 
 **CrispType (轻言) is built as an independent, ecosystem-agnostic Android Input Method Engine that maximizes on-device intelligence while making every byte of data flow 100% transparent and auditable.**
 
-| Dimension | CrispType (轻言) `v2.2` | Traditional Cloud Commercial IMEs | Single-Ecosystem-Bound IMEs |
+| Dimension | CrispType (轻言) `v2.3` | Traditional Cloud Commercial IMEs | Single-Ecosystem-Bound IMEs |
 | :--- | :--- | :--- | :--- |
 | **Keystrokes & User Lexicon** | **100% inside local app sandbox**, plus SAF `.zip` local backup & restore | Synced to vendor accounts & cloud profiles by default | Tied to host ecosystem cloud sync |
 | **Primary Speech Engine** | **7-tier local offline ASR models (`79MB–2.24GB`)** + post-edit hotword learning | Relies heavily on proprietary vendor cloud ASR | Relies on platform-owned cloud ASR |
@@ -194,14 +194,14 @@ flowchart LR
 
 ## Key Features
 
-### 0. Mainstream Jianpin Ranking Calibration, Zero-Redundancy Grid Keyboard & Bento Panels (`New in v2.2`)
-- **Multi-Initial Jianpin Ranking & Partial-Prefix Guard**: Enforces strict full-span phrase precedence over partial 1-char prefix fallbacks (so typing `dz` never lets a heavily learned single character like `的` hijack `#1`), paired with conversational Mandarin frequency calibration (`dz → 打字/地址/电子/导致`, `zj → 自己/最近/直接`, `ds → 但是/都是/多少`, `sj → 时间/手机/数据`, `wl → 为了/未来/网络`).
-- **Zero-Redundancy Layout & Redesigned Tactile Panels**: Consolidates Row 4 to 6 pixel-aligned keys (`?123` aligned under `⇧`, `↵` aligned under `⌫`, +35% wider minimalist spacebar) and a non-overlapping 4-icon top bar (`⊞ Quick Controls | 😊 Emoji & Kaomoji | 📋 Clipboard | I↔ Cursor`); upgrades all drawers to **3×2 Bento Quick Controls** (with 1-tap Number Row toggle), **borderless 605 Emoji + 160 sticker-capsule Kaomoji studio**, **3-column split numpad & scrollable symbol rail**, and **symmetric orthogonal cross cursor pad**.
+### 0. Modern 8105 Character Calibration, Ergonomic Vector-Comma 26-Key Layout & Two-Column Locked Symbol Library (`New in v2.3`)
+- **Modern 8105 Character Ranking, Polyphone Isolation & Full-Span Jianpin Precedence**: Calibrates top-8 single characters across all 414 Mandarin syllables against modern 8105 character frequency + everyday spoken usage; binds single-character user learning strictly to the typed Pinyin reading (preventing frequent characters from leaking onto archaic polyphone readings), disables cross-word tail-character gluing after multi-character words, and keeps full-span Jianpin phrases strictly above partial prefix fallbacks (`dz → 打字/地址/电子/导致`, `zj → 自己/最近/直接`).
+- **Ergonomic 26-Key Proportions, Widened Vector Comma & 1-Tap Locked Symbol Panel**: Restores dedicated 1-tap **`符`** (two-column categorized symbol library with a **`🔒 Lock`** toggle for continuous symbol entry) and **`123`** (3-zone split numpad) keys on the bottom-left; widens the comma key by **+26%** with an optically centered custom vector glyph; unifies all 26 letter keys at `1.00` width with top-right sub-symbols, edge hit-absorbers, and a left word-length filter rail in the expanded candidate drawer.
 
 ### 1. 5 Mainstream Shuangpin Schemas, Single-Buffer CN+EN Mixed Lattice & Off-Heap `mmap` Lexicon (`New in v2.0`)
 - **Quanpin + 5 Shuangpin Schemas (100% 415-Syllable Coverage)**: Supports **Full Pinyin (default), Xiaohe, Ziranma, Microsoft, Common (`; = ing`), and Smart ABC** with an automatic dedicated `;` key on Row 2 for semicolon-final schemas.
 - **Single-Buffer Chinese + English Mixed Lattice**: Type continuous mixed sentences in Chinese mode without switching layouts (`wozaiyonggithubxiedaima` → `我在用GitHub写代码`, `mingtiankaizoomhuiyi` → `明天开Zoom会议`, `fageemail` → `发个email`, `maileiphone` → `买了iPhone`), with Pinyin-collision protection (`women` stays `我们`) and ~120 canonical tech/brand casings.
-- **Zero-Copy `MappedByteBuffer` Binary Lexicon & Candidate Long-Press Pin/Delete**: Page-aligned uncompressed `crisptype_mmap.bin` packs **205,230 Chinese entries, 25,037 English entries, and 6,408 sorted 64-bit FNV-1a Mandarin Bigrams** (`O(log B)` zero-heap lookup). Long-press any candidate chip to **Pin to #1, Delete, or Undo Delete**.
+- **Zero-Copy `MappedByteBuffer` Binary Lexicon & Candidate Long-Press Pin/Delete**: Page-aligned uncompressed `crisptype_mmap.bin` packs **205,247 Chinese entries, 25,037 English entries, and 6,408 sorted 64-bit FNV-1a Mandarin Bigrams** (`O(log B)` zero-heap lookup). Long-press any candidate chip to **Pin to #1, Delete, or Undo Delete**.
 
 ### 2. Android 11+ Native Inline Autofill & Clipboard Security (`New in v2.0`)
 - **System Inline Autofill**: Zero-`androidx` implementation of the Android 11+ (`API 30+`) `InlineSuggestionsRequest` v1 wire protocol, rendering password manager credentials, Passkeys, and system autofill chips directly inside the keyboard top bar.
@@ -235,11 +235,11 @@ CrispType inspects ARM CPU ISA extensions (`asimddp` / `i8mm`), core count, and 
 
 ## Installation & Reproducible Build
 
-1. Download **`CrispType-android-arm64-v2.2.0.apk`** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) (`arm64-v8a`, Android 8.0 – Android 16).
+1. Download **`CrispType-android-arm64-v2.3.0.apk`** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) (`arm64-v8a`, Android 8.0 – Android 16).
 2. Open **CrispType (轻言)** and follow the two-step setup wizard (**Enable IME** → **Select CrispType**).
 3. *(Optional)* Download any **`Recommended`** offline voice model in Settings for 100% offline streaming dictation.
 
-> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`). Installing `v2.2.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
+> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`). Installing `v2.3.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
 
 ```bash
 # Materialize adaptive icons & compile off-heap mmap binary dictionary

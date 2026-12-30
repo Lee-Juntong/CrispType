@@ -29,6 +29,8 @@ object EmojiAndKaomojiSuite {
     private const val PREFS_FILE = "crisptype_emoji_kaomoji_v210"
     private const val KEY_RECENT_EMOJI = "recent_emoji_v1"
     private const val KEY_RECENT_KAOMOJI = "recent_kaomoji_v1"
+    private const val KEY_RECENT_SYMBOL = "recent_symbol_v1"
+    private const val MAX_RECENT_SYMBOL = 28
     private const val KEY_LAST_EXPRESSIVE_MODE = "last_expressive_mode"
     private const val SEP = "\u001F"
     private const val MAX_RECENT_EMOJI = 28
@@ -330,6 +332,41 @@ object EmojiAndKaomojiSuite {
         context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_RECENT_EMOJI, list.joinToString(SEP))
+            .apply()
+    }
+
+    private val DEFAULT_SEED_SYMBOLS = listOf(
+        "，", "。", "？", "！", "、", "：", "；", "“”",
+        "（）", "【】", "《》", "——", "…", "·", "～", "@",
+        "#", "¥", "%", "&", "*", "+", "-", "=",
+        "/", "_", "「」", "→"
+    )
+
+    fun getRecentSymbols(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            .getString(KEY_RECENT_SYMBOL, null)
+        if (raw.isNullOrBlank()) return DEFAULT_SEED_SYMBOLS
+        val parsed = raw.split(SEP).filter { it.isNotBlank() }
+        if (parsed.isEmpty()) return DEFAULT_SEED_SYMBOLS
+        val merged = ArrayList<String>(MAX_RECENT_SYMBOL)
+        for (s in parsed) if (s !in merged) merged.add(s)
+        for (s in DEFAULT_SEED_SYMBOLS) {
+            if (merged.size >= MAX_RECENT_SYMBOL) break
+            if (s !in merged) merged.add(s)
+        }
+        return merged.take(MAX_RECENT_SYMBOL)
+    }
+
+    fun recordSymbolUsed(context: Context, symbol: String, isIncognito: Boolean) {
+        if (isIncognito || symbol.isBlank()) return
+        val list = ArrayList<String>(MAX_RECENT_SYMBOL + 2)
+        list.add(symbol)
+        for (old in getRecentSymbols(context)) {
+            if (old != symbol && list.size < MAX_RECENT_SYMBOL) list.add(old)
+        }
+        context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_RECENT_SYMBOL, list.joinToString(SEP))
             .apply()
     }
 
