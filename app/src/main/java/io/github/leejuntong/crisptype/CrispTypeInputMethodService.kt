@@ -13,6 +13,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -63,7 +64,7 @@ import kotlin.math.abs
  */
 class CrispTypeInputMethodService : InputMethodService() {
 
-    private enum class PanelMode {
+    internal enum class PanelMode {
         ALPHA_26,
         CANDIDATE_GRID,
         TOOLBOX,
@@ -84,13 +85,13 @@ class CrispTypeInputMethodService : InputMethodService() {
         var longPressAction: ((View) -> Boolean)? = null
     )
 
-    private lateinit var prefs: ImePrefs
+    internal lateinit var prefs: ImePrefs
     private lateinit var lexicon: BilingualLexiconEngine
-    private lateinit var voiceEngine: SherpaVoiceEngine
-    private lateinit var clipboardMgr: ClipboardHistoryManager
-    private lateinit var phraseMgr: QuickPhraseManager
-    private lateinit var candOverrides: CandidateOverrideStore
-    private val mainHandler = Handler(Looper.getMainLooper())
+    internal lateinit var voiceEngine: SherpaVoiceEngine
+    internal lateinit var clipboardMgr: ClipboardHistoryManager
+    internal lateinit var phraseMgr: QuickPhraseManager
+    internal lateinit var candOverrides: CandidateOverrideStore
+    internal val mainHandler = Handler(Looper.getMainLooper())
     private val hapticExecutor = Executors.newSingleThreadExecutor()
 
     private var cachedVibrator: Vibrator? = null
@@ -106,7 +107,7 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var enModeTogglePill: TextView? = null
     private var predToolboxBtn: ToolbarIconView? = null
     private var predCloseBtn: ToolbarIconView? = null
-    private var expandCandBtn: View? = null
+    internal var expandCandBtn: View? = null
     private var candidateScrollView: HorizontalScrollView? = null
     private var candidateStripLayout: LinearLayout? = null
     private val candidateChipPool = ArrayList<PooledChipSlot>(16)
@@ -121,22 +122,25 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var enterKeyView: HyperOsKeyCapView? = null
     private val letterKeyBindings = ArrayList<Pair<String, HyperOsKeyCapView>>(26)
 
-    private var voiceStatusText: TextView? = null
-    private var voicePreviewText: TextView? = null
+    internal var voiceStatusText: TextView? = null
+    internal var voicePreviewText: TextView? = null
 
-    private var panelMode: PanelMode = PanelMode.ALPHA_26
+    internal var panelMode: PanelMode = PanelMode.ALPHA_26
     private var inputLang: InputLang = InputLang.BILINGUAL_CN_EN
     private var shiftState: ShiftState = ShiftState.LOWER
-    private var isDarkTheme: Boolean = false
+    internal var isDarkTheme: Boolean = false
     private var lastBuiltChinDp: Float = -1f
     private var lastBuiltFontTier: Int = -1
     private var lastBuiltHeightTier: Int = -1
     private var lastBuiltShowNumRow: Boolean = false
     private var lastBuiltUsesSemiKey: Boolean = false
-    private var isSessionIncognito: Boolean = false
+    internal var isSessionIncognito: Boolean = false
     private var isSpaceHoldDictating: Boolean = false
-    private var isCursorSelectActive: Boolean = false
-    private var activeSymbolCategoryIdx: Int = 0
+    internal var isCursorSelectActive: Boolean = false
+    internal var symDrawerMode: EmojiAndKaomojiSuite.DrawerMode = EmojiAndKaomojiSuite.DrawerMode.EMOJI
+    internal var activeEmojiCategoryIdx: Int = 1
+    internal var activeKaomojiCategoryIdx: Int = 1
+    internal var activeSymbolCategoryIdx: Int = 0
 
     private var isEditorComposingActive: Boolean = false
     private var activeEditorPreeditLen: Int = 0
@@ -146,8 +150,8 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var isVoiceStreamingComposing: Boolean = false
     private var voiceAutoPrefixSpace: String = ""
 
-    private val composingBuffer = StringBuilder()
-    private var currentCandidates: List<BilingualLexiconEngine.Candidate> = emptyList()
+    internal val composingBuffer = StringBuilder()
+    internal var currentCandidates: List<BilingualLexiconEngine.Candidate> = emptyList()
     private var currentPredictions: List<String> = emptyList()
     private var showPredictionsActive: Boolean = false
     private var lastCommittedWord: String? = null
@@ -163,14 +167,14 @@ class CrispTypeInputMethodService : InputMethodService() {
     private val sessionChosenPieces = ArrayList<String>(8)
 
     private var bgBoardColor = Color.parseColor("#EFF1F5")
-    private var bgKeyAlpha = Color.parseColor("#FFFFFF")
-    private var bgKeyFunc = Color.parseColor("#DFE3EA")
-    private var bgAccent = Color.parseColor("#2563EB")
-    private var bgAccentSoft = Color.parseColor("#DBEAFE")
-    private var txtPrimary = Color.parseColor("#1A1C20")
-    private var txtSecondary = Color.parseColor("#6B7280")
+    internal var bgKeyAlpha = Color.parseColor("#FFFFFF")
+    internal var bgKeyFunc = Color.parseColor("#DFE3EA")
+    internal var bgAccent = Color.parseColor("#2563EB")
+    internal var bgAccentSoft = Color.parseColor("#DBEAFE")
+    internal var txtPrimary = Color.parseColor("#1A1C20")
+    internal var txtSecondary = Color.parseColor("#6B7280")
 
-    private val boldMediumTypeface: Typeface by lazy {
+    internal val boldMediumTypeface: Typeface by lazy {
         Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
 
@@ -283,32 +287,6 @@ class CrispTypeInputMethodService : InputMethodService() {
                     "Θ", "Λ", "Π", "Σ", "Φ", "Ψ", "Ω",
                     "⁰", "¹", "²", "³", "⁴", "ⁿ", "₀",
                     "₁", "₂", "₃", "₄", "ᵢ", "ⱼ", "ₖ"
-                )
-            ),
-            SymbolCategory(
-                title = "颜文字",
-                columns = 3,
-                items = listOf(
-                    "(｡･ω･｡)", "(≧▽≦)", "( ´▽` )ﾉ",
-                    "(•̀ᴗ•́)و", "(*^▽^*)", "(〃'▽'〃)",
-                    "¯\\_(ツ)_/¯", "(¬_¬)", "(⊙_⊙)",
-                    "(╯°□°）╯", "(╥﹏╥)", "( T_T )",
-                    "(づ￣ 3￣)づ", "(ง •_•)ง", "(^_−)☆",
-                    "(˘•ω•˘)", "(°ー°〃)", "( ´･･)ﾉ(._.`)"
-                )
-            ),
-            SymbolCategory(
-                title = "表情",
-                columns = 7,
-                items = listOf(
-                    "😊", "😂", "🤣", "🥹", "😍", "🥰", "😘",
-                    "😎", "🤔", "🫡", "🥳", "😭", "😤", "😡",
-                    "🤯", "😱", "😴", "🫠", "🙄", "😬", "🤗",
-                    "👍", "👎", "👏", "🙌", "🙏", "🤝", "✌️",
-                    "👌", "💪", "🫶", "❤️", "🔥", "✨", "🎉",
-                    "💯", "✅", "❌", "⚡", "🚀", "💡", "📌",
-                    "💻", "📱", "☕", "🍺", "🍜", "🎂", "🌟",
-                    "🌈", "☀️", "🌙", "👀", "🧠", "🎯", "🛠️"
                 )
             )
         )
@@ -575,30 +553,100 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun dp(v: Float): Int =
+    internal fun dp(v: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
 
     private fun effectiveKeyFontScale(): Float = prefs.resolveFontScale() * (if (prefs.oneHandedMode != 0) 0.90f else 1.0f)
 
-    private fun scaledSp(v: Float): Float = v * effectiveKeyFontScale()
+    internal fun scaledSp(v: Float): Float = v * effectiveKeyFontScale()
 
-    private fun maybeTraditional(text: String): String =
+    internal fun maybeTraditional(text: String): String =
         if (prefs.traditionalChinese && inputLang == InputLang.BILINGUAL_CN_EN) {
             TraditionalChineseConverter.toTraditional(text)
         } else text
 
-    private fun roundedBg(fillColor: Int, radiusDp: Float = 8.5f): GradientDrawable =
+    internal fun panelBorderColor(): Int =
+        if (isDarkTheme) Color.parseColor("#2E333D") else Color.parseColor("#E1E5EC")
+
+    internal fun isBilingualChineseActive(): Boolean = (inputLang == InputLang.BILINGUAL_CN_EN)
+
+    internal fun isPairedAutoCenterSymbol(sym: String): Boolean = sym in PAIRED_AUTO_CENTER_SYMBOLS
+
+    internal fun symbolCategoriesForDrawer(): List<EmojiAndKaomojiSuite.ItemCategory> =
+        SYMBOL_CATEGORIES.mapIndexed { i, c ->
+            EmojiAndKaomojiSuite.ItemCategory("sym_$i", c.title, c.columns, c.items)
+        }
+
+    internal fun roundedBg(
+        fillColor: Int,
+        radiusDp: Float = 8.5f,
+        strokeColor: Int = Color.TRANSPARENT,
+        strokeDp: Float = 0.85f
+    ): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(fillColor)
+            if (Color.alpha(strokeColor) > 0) {
+                setStroke(dp(strokeDp).coerceAtLeast(1), strokeColor)
+            }
         }
+
+    internal fun pressableSurfaceBg(
+        normalColor: Int,
+        radiusDp: Float = 10.5f,
+        strokeColor: Int = Color.TRANSPARENT
+    ): StateListDrawable {
+        val pressedColor = when {
+            Color.alpha(normalColor) == 0 ->
+                if (isDarkTheme) Color.parseColor("#2A303B") else Color.parseColor("#E3E8F0")
+            normalColor == bgAccent ->
+                if (isDarkTheme) Color.parseColor("#1D4ED8") else Color.parseColor("#1E40AF")
+            else -> {
+                val delta = if (isDarkTheme) 22 else -16
+                Color.argb(
+                    Color.alpha(normalColor),
+                    (Color.red(normalColor) + delta).coerceIn(0, 255),
+                    (Color.green(normalColor) + delta).coerceIn(0, 255),
+                    (Color.blue(normalColor) + delta).coerceIn(0, 255)
+                )
+            }
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), roundedBg(pressedColor, radiusDp, strokeColor))
+            addState(intArrayOf(), roundedBg(normalColor, radiusDp, strokeColor))
+        }
+    }
+
+    internal fun makeHeaderPillButton(
+        label: String,
+        accent: Boolean = false,
+        onClick: () -> Unit
+    ): TextView = TextView(this).apply {
+        text = label
+        gravity = Gravity.CENTER
+        typeface = boldMediumTypeface
+        setTextColor(if (accent) bgAccent else txtPrimary)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(12.2f))
+        val fill = if (accent) bgAccentSoft else bgKeyFunc
+        val stroke = if (accent) Color.TRANSPARENT else panelBorderColor()
+        background = pressableSurfaceBg(fill, radiusDp = 100f, strokeColor = stroke)
+        setPadding(dp(10.5f), dp(4.5f), dp(10.5f), dp(4.5f))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        setOnClickListener {
+            vibrateTick()
+            onClick()
+        }
+    }
 
     /**
      * Zero-blocking async haptic tick: dispatches pre-cached VibrationEffect on a background thread
      * so rapid typing on the UI thread experiences 0.0ms Binder IPC latency!
      */
-    private fun vibrateTick(
+    internal fun vibrateTick(
         strong: Boolean = false,
         kindOverride: LinearMotorHaptics.HapticKind? = null,
         sourceView: View? = null
@@ -628,7 +676,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun cycleOneHandedModeFromButton() {
+    internal fun cycleOneHandedModeFromButton() {
         prefs.oneHandedMode = when (prefs.oneHandedMode) {
             0 -> 2
             2 -> 1
@@ -1098,15 +1146,28 @@ class CrispTypeInputMethodService : InputMethodService() {
             bar.addView(btn)
         }
 
-        addVectorBtn(ToolbarIconView.Icon.GRID_TOOLBOX, panelMode == PanelMode.TOOLBOX || panelMode == PanelMode.QUICK_PHRASE, "百宝箱") {
+        addVectorBtn(
+            ToolbarIconView.Icon.GRID_TOOLBOX,
+            panelMode == PanelMode.TOOLBOX || panelMode == PanelMode.QUICK_PHRASE || panelMode == PanelMode.VOICE,
+            "快捷控制"
+        ) {
             commitFirstCandidateIfComposing()
             panelMode = if (panelMode == PanelMode.TOOLBOX) PanelMode.ALPHA_26 else PanelMode.TOOLBOX
             renderActivePanel()
             refreshToolbarActiveStates()
         }
-        addVectorBtn(ToolbarIconView.Icon.CURSOR_EDIT, panelMode == PanelMode.CURSOR_EDIT, "光标编辑") {
+        addVectorBtn(
+            ToolbarIconView.Icon.EMOJI_SMILE,
+            panelMode == PanelMode.EMOJI_SYM,
+            "表情颜文字"
+        ) {
             commitFirstCandidateIfComposing()
-            panelMode = if (panelMode == PanelMode.CURSOR_EDIT) PanelMode.ALPHA_26 else PanelMode.CURSOR_EDIT
+            if (panelMode == PanelMode.EMOJI_SYM) {
+                panelMode = PanelMode.ALPHA_26
+            } else {
+                symDrawerMode = EmojiAndKaomojiSuite.getLastExpressiveMode(this)
+                panelMode = PanelMode.EMOJI_SYM
+            }
             renderActivePanel()
             refreshToolbarActiveStates()
         }
@@ -1116,21 +1177,11 @@ class CrispTypeInputMethodService : InputMethodService() {
             renderActivePanel()
             refreshToolbarActiveStates()
         }
-        addVectorBtn(ToolbarIconView.Icon.VOICE_MIC, panelMode == PanelMode.VOICE, "流式语音") {
+        addVectorBtn(ToolbarIconView.Icon.CURSOR_EDIT, panelMode == PanelMode.CURSOR_EDIT, "光标编辑") {
             commitFirstCandidateIfComposing()
-            if (panelMode == PanelMode.VOICE) {
-                if (voiceEngine.isCurrentlyRecording()) stopVoiceAndCommit(autoReturnToKeyboard = true)
-                else {
-                    panelMode = PanelMode.ALPHA_26
-                    renderActivePanel()
-                    refreshToolbarActiveStates()
-                }
-            } else {
-                panelMode = PanelMode.VOICE
-                renderActivePanel()
-                refreshToolbarActiveStates()
-                startVoiceDictation()
-            }
+            panelMode = if (panelMode == PanelMode.CURSOR_EDIT) PanelMode.ALPHA_26 else PanelMode.CURSOR_EDIT
+            renderActivePanel()
+            refreshToolbarActiveStates()
         }
 
         // When using compact flush-bottom mode (no extra bottom chin), keep 1-tap collapse `⌄` neatly on top-right!
@@ -1193,11 +1244,11 @@ class CrispTypeInputMethodService : InputMethodService() {
         val bar = toolbarContainer ?: return
         if (bar.childCount >= 4) {
             (bar.getChildAt(0) as? ToolbarIconView)?.apply {
-                isActive = panelMode == PanelMode.TOOLBOX || panelMode == PanelMode.QUICK_PHRASE
+                isActive = panelMode == PanelMode.TOOLBOX || panelMode == PanelMode.QUICK_PHRASE || panelMode == PanelMode.VOICE
                 invalidate()
             }
             (bar.getChildAt(1) as? ToolbarIconView)?.apply {
-                isActive = panelMode == PanelMode.CURSOR_EDIT
+                isActive = panelMode == PanelMode.EMOJI_SYM
                 invalidate()
             }
             (bar.getChildAt(2) as? ToolbarIconView)?.apply {
@@ -1205,17 +1256,17 @@ class CrispTypeInputMethodService : InputMethodService() {
                 invalidate()
             }
             (bar.getChildAt(3) as? ToolbarIconView)?.apply {
-                isActive = panelMode == PanelMode.VOICE
+                isActive = panelMode == PanelMode.CURSOR_EDIT
                 invalidate()
             }
         }
     }
 
-    private fun rebuildAllViews() {
+    internal fun rebuildAllViews() {
         setInputView(buildRootKeyboardView())
     }
 
-    private fun renderActivePanel() {
+    internal fun renderActivePanel() {
         val frame = bodyFrame ?: return
         frame.removeAllViews()
         spaceBarView = null
@@ -1311,7 +1362,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun resolveEnterActionAppearance(): Pair<String, Boolean> {
+    internal fun resolveEnterActionAppearance(): Pair<String, Boolean> {
         if (composingBuffer.isNotEmpty()) {
             return "" to false
         }
@@ -1436,9 +1487,11 @@ class CrispTypeInputMethodService : InputMethodService() {
             setPadding(dp(1f), 0, dp(1f), 0)
         }
 
-        val fuKey = HyperOsKeyCapView(
+        // Streamlined 6-Key Seam-Aligned Bottom Row (`1.46 + 1.00 + 4.00 + 1.00 + 1.00 + 1.46 = 9.92f` == Row 3!)
+        val numSymKey = HyperOsKeyCapView(
             context = this,
-            primaryText = "符",
+            primaryText = "?123",
+            swipePreviewSymbol = "😊",
             fontScale = fScale,
             isFuncKey = true,
             isDarkTheme = isDarkTheme,
@@ -1446,34 +1499,21 @@ class CrispTypeInputMethodService : InputMethodService() {
             onPressFeedback = { vibrateTick() },
             onTap = {
                 commitFirstCandidateIfComposing()
-                // Automatically jump to Half-Width English symbols tab (1) in English mode, or Full-Width Chinese tab (0) in Chinese mode!
-                activeSymbolCategoryIdx = if (inputLang == InputLang.PURE_EN) 1 else 0
+                panelMode = PanelMode.NUMBER_SYM
+                renderActivePanel()
+            },
+            onSwipeUpOrHold = {
+                vibrateTick(strong = true)
+                commitFirstCandidateIfComposing()
+                symDrawerMode = EmojiAndKaomojiSuite.getLastExpressiveMode(this)
                 panelMode = PanelMode.EMOJI_SYM
                 renderActivePanel()
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.10f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.46f)
         }
-        fKeyView = fuKey
-        row4.addView(fuKey)
-
-        row4.addView(
-            HyperOsKeyCapView(
-                context = this,
-                primaryText = "123",
-                fontScale = fScale,
-                isFuncKey = true,
-                isDarkTheme = isDarkTheme,
-                onPressFeedback = { vibrateTick() },
-                onTap = {
-                    commitFirstCandidateIfComposing()
-                    panelMode = PanelMode.NUMBER_SYM
-                    renderActivePanel()
-                }
-            ).apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.08f)
-            }
-        )
+        fKeyView = numSymKey
+        row4.addView(numSymKey)
 
         val cKey = HyperOsKeyCapView(
             context = this,
@@ -1494,12 +1534,12 @@ class CrispTypeInputMethodService : InputMethodService() {
                 refreshCandidates(updateEditorComposing = false)
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.14f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.00f)
         }
         commaKeyView = cKey
         row4.addView(cKey)
 
-        val space = makeHyperOsSpaceBar(weight = 2.96f)
+        val space = makeHyperOsSpaceBar(weight = 4.00f)
         spaceBarView = space
         row4.addView(space)
 
@@ -1522,7 +1562,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                 refreshCandidates(updateEditorComposing = false)
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.14f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.00f)
         }
         periodKeyView = pKey
         row4.addView(pKey)
@@ -1546,7 +1586,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                 refreshCandidates(updateEditorComposing = false)
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.16f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.00f)
         }
         langKeyView = lKey
         row4.addView(lKey)
@@ -1564,7 +1604,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             onPressFeedback = { vibrateTick() },
             onTap = { onEnterPressed() }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.42f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.46f)
         }
         enterKeyView = eKey
         row4.addView(eKey)
@@ -1647,7 +1687,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         return c0 == '=' || ((c0 == 'v' || c0 == 'V') && (composingBuffer.length == 1 || composingBuffer.any { it.isDigit() }))
     }
 
-    private fun onNumberOrMathDigitTapped(token: String) {
+    internal fun onNumberOrMathDigitTapped(token: String) {
         if (isActiveMathComposing()) {
             composingBuffer.append(token)
             refreshCandidates(updateEditorComposing = true)
@@ -1927,261 +1967,11 @@ class CrispTypeInputMethodService : InputMethodService() {
     // Quick Toolbox Hub (`⊞ 百宝箱` — Houses Extended Non-Redundant Tools)
     // -------------------------------------------------------------------------
 
-    private fun buildQuickToolboxPanel(): View {
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
-            weightSum = 2.45f
-        }
+    private fun buildQuickToolboxPanel(): View = buildQuickToolboxPanelView()
 
-        data class ToolItem(
-            val icon: ToolbarIconView.Icon,
-            val label: String,
-            val active: Boolean = false,
-            val badge: String = "",
-            val action: () -> Unit
-        )
+    private fun buildCursorEditPanel(): View = buildCursorEditPanelView()
 
-        val oneHandLabel = when (prefs.oneHandedMode) {
-            1 -> "单手: 靠左"
-            2 -> "单手: 靠右"
-            else -> "单手模式"
-        }
-        val tradActive = prefs.traditionalChinese
-
-        val row1Items = listOf(
-            ToolItem(ToolbarIconView.Icon.QUICK_PHRASE, "常用语") {
-                panelMode = PanelMode.QUICK_PHRASE
-                renderActivePanel()
-            },
-            ToolItem(
-                ToolbarIconView.Icon.TRAD_HAN,
-                if (tradActive) "当前: 繁体" else "简繁切换",
-                active = tradActive,
-                badge = if (tradActive) "繁" else "简"
-            ) {
-                prefs.traditionalChinese = !prefs.traditionalChinese
-                renderActivePanel()
-            },
-            ToolItem(ToolbarIconView.Icon.ONE_HANDED, oneHandLabel, active = prefs.oneHandedMode != 0) {
-                cycleOneHandedModeFromButton()
-            },
-            ToolItem(ToolbarIconView.Icon.SETTINGS_SLIDERS, "键盘设置") {
-                runCatching {
-                    val intent = Intent(this, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    }
-                    startActivity(intent)
-                }
-            }
-        )
-
-        val row2Items = listOf(
-            ToolItem(ToolbarIconView.Icon.CURSOR_EDIT, "光标编辑") {
-                panelMode = PanelMode.CURSOR_EDIT
-                renderActivePanel()
-            },
-            ToolItem(ToolbarIconView.Icon.CLIPBOARD, "剪贴板") {
-                panelMode = PanelMode.CLIPBOARD
-                renderActivePanel()
-            },
-            ToolItem(ToolbarIconView.Icon.EMOJI_SMILE, "符号表情") {
-                panelMode = PanelMode.EMOJI_SYM
-                renderActivePanel()
-            },
-            ToolItem(ToolbarIconView.Icon.VOICE_MIC, "流式语音") {
-                panelMode = PanelMode.VOICE
-                renderActivePanel()
-                startVoiceDictation()
-            }
-        )
-
-        fun buildTileRow(items: List<ToolItem>): LinearLayout {
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            }
-            for (item in items) {
-                val tileBg = if (item.active) bgAccentSoft else bgKeyAlpha
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    background = roundedBg(tileBg, 14f)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                        setMargins(dp(4f), dp(4f), dp(4f), dp(4f))
-                    }
-                    setOnClickListener {
-                        vibrateTick()
-                        item.action()
-                    }
-                }
-                card.addView(ToolbarIconView(
-                    context = this,
-                    icon = item.icon,
-                    isActive = item.active,
-                    isDarkTheme = isDarkTheme,
-                    badgeText = item.badge
-                ).apply {
-                    isClickable = false
-                    layoutParams = LinearLayout.LayoutParams(dp(34f), dp(32f))
-                })
-                card.addView(TextView(this).apply {
-                    text = item.label
-                    gravity = Gravity.CENTER
-                    setTextColor(if (item.active) bgAccent else txtPrimary)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(12.5f))
-                    setPadding(0, dp(3f), 0, 0)
-                })
-                r.addView(card)
-            }
-            return r
-        }
-
-        outer.addView(buildTileRow(row1Items))
-        outer.addView(buildTileRow(row2Items))
-
-        val botRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.45f)
-            setPadding(dp(2f), dp(2f), dp(2f), 0)
-        }
-        botRow.addView(makeKeyButton("返回 26 键键盘", weight = 1f, isFunc = true) {
-            panelMode = PanelMode.ALPHA_26
-            renderActivePanel()
-        })
-        outer.addView(botRow)
-        return outer
-    }
-
-    // -------------------------------------------------------------------------
-    // Cursor & Text Selection Editing Pad (`I↔ 光标与文本编辑面板`)
-    // -------------------------------------------------------------------------
-
-    private fun buildCursorEditPanel(): View {
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
-            weightSum = 4f
-        }
-
-        fun makeRepeatArrowBtn(label: String, keyCode: Int, weight: Float): View {
-            val btn = makeKeyButton(label, weight = weight, isFunc = false) {}
-            val repeat = object : Runnable {
-                override fun run() {
-                    vibrateTick()
-                    sendCursorDpadKey(keyCode, select = isCursorSelectActive)
-                    mainHandler.postDelayed(this, 60L)
-                }
-            }
-            btn.setOnTouchListener { v, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.isPressed = true
-                        vibrateTick()
-                        sendCursorDpadKey(keyCode, select = isCursorSelectActive)
-                        mainHandler.postDelayed(repeat, 320L)
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.isPressed = false
-                        mainHandler.removeCallbacks(repeat)
-                        true
-                    }
-                    else -> false
-                }
-            }
-            return btn
-        }
-
-        val r1 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        r1.addView(makeKeyButton("全选", weight = 1f, isFunc = true) {
-            currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
-        })
-        r1.addView(makeRepeatArrowBtn("↑", KeyEvent.KEYCODE_DPAD_UP, weight = 1.3f))
-        r1.addView(makeKeyButton("复制", weight = 1f, isFunc = true) {
-            currentInputConnection?.performContextMenuAction(android.R.id.copy)
-            isCursorSelectActive = false
-            renderActivePanel()
-        })
-        r1.addView(makeKeyButton("剪切", weight = 1f, isFunc = true) {
-            currentInputConnection?.performContextMenuAction(android.R.id.cut)
-            isCursorSelectActive = false
-            renderActivePanel()
-        })
-        outer.addView(r1)
-
-        val r2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        r2.addView(makeRepeatArrowBtn("←", KeyEvent.KEYCODE_DPAD_LEFT, weight = 1.1f))
-        r2.addView(makeKeyButton(
-            label = if (isCursorSelectActive) "选择中" else "选择",
-            weight = 1.1f,
-            isFunc = !isCursorSelectActive,
-            highlight = isCursorSelectActive
-        ) {
-            isCursorSelectActive = !isCursorSelectActive
-            renderActivePanel()
-        })
-        r2.addView(makeRepeatArrowBtn("→", KeyEvent.KEYCODE_DPAD_RIGHT, weight = 1.1f))
-        r2.addView(makeKeyButton("粘贴", weight = 1f, isFunc = true) {
-            val pasted = currentInputConnection?.performContextMenuAction(android.R.id.paste) ?: false
-            if (!pasted) {
-                val topClip = clipboardMgr.getItems().firstOrNull()?.text
-                if (!topClip.isNullOrEmpty()) commitDirectText(topClip, bypassAutoSpace = true)
-            }
-        })
-        outer.addView(r2)
-
-        val r3 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        r3.addView(makeKeyButton("行首", weight = 1f, isFunc = true) {
-            sendCursorDpadKey(KeyEvent.KEYCODE_MOVE_HOME, select = isCursorSelectActive)
-        })
-        r3.addView(makeRepeatArrowBtn("↓", KeyEvent.KEYCODE_DPAD_DOWN, weight = 1.3f))
-        r3.addView(makeKeyButton("行尾", weight = 1f, isFunc = true) {
-            sendCursorDpadKey(KeyEvent.KEYCODE_MOVE_END, select = isCursorSelectActive)
-        })
-        r3.addView(makeKeyButton("⌫ 退格", weight = 1f, isFunc = true) {
-            onBackspacePressed()
-        })
-        outer.addView(r3)
-
-        val r4 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        r4.addView(makeKeyButton("返回键盘", weight = 1.3f, isFunc = true) {
-            isCursorSelectActive = false
-            panelMode = PanelMode.ALPHA_26
-            renderActivePanel()
-        })
-        r4.addView(makeKeyButton("空格", weight = 1.7f, isFunc = false) {
-            currentInputConnection?.commitText(" ", 1)
-        })
-        r4.addView(makeKeyButton("回车", weight = 1.3f, isFunc = true) {
-            onEnterPressed()
-        })
-        outer.addView(r4)
-
-        return outer
-    }
-
-    private fun sendCursorDpadKey(keyCode: Int, select: Boolean) {
+    internal fun sendCursorDpadKey(keyCode: Int, select: Boolean) {
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         val meta = if (select) KeyEvent.META_SHIFT_ON else 0
@@ -2195,544 +1985,17 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Quick Phrases & Dynamic Date/Time Panel (`常用语`)
-    // -------------------------------------------------------------------------
+    private fun buildQuickPhrasePanel(): View = buildQuickPhrasePanelView()
 
-    private fun buildQuickPhrasePanel(): View {
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
-        }
+    private fun buildExpandedCandidateGridPanel(): View = buildExpandedCandidateGridPanelView()
 
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2f), 0, dp(2f), dp(4f))
-        }
-        header.addView(TextView(this).apply {
-            text = "常用语 · 点击直发"
-            setTextColor(txtSecondary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(12.5f))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(TextView(this).apply {
-            text = "+ 收藏选中/剪贴板"
-            setTextColor(bgAccent)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(12.5f))
-            typeface = Typeface.DEFAULT_BOLD
-            background = roundedBg(bgAccentSoft, 10f)
-            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
-            setOnClickListener {
-                vibrateTick(strong = true)
-                val selected = currentInputConnection?.getSelectedText(0)?.toString()?.trim()
-                val latestClip = clipboardMgr.getItems().firstOrNull()?.text?.trim()
-                val currentLine = currentInputConnection?.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()?.trim()
-                val candidatePhrase = when {
-                    !selected.isNullOrEmpty() -> selected
-                    !currentLine.isNullOrEmpty() && currentLine.length <= 60 -> currentLine
-                    !latestClip.isNullOrEmpty() -> latestClip
-                    else -> ""
-                }
-                if (candidatePhrase.isNotEmpty()) {
-                    phraseMgr.addPhrase(candidatePhrase)
-                    Toast.makeText(this@CrispTypeInputMethodService, "已加入常用语", Toast.LENGTH_SHORT).show()
-                    renderActivePanel()
-                } else {
-                    Toast.makeText(this@CrispTypeInputMethodService, "可先在输入框输入或复制短语再点收藏", Toast.LENGTH_SHORT).show()
-                }
-            }
-        })
-        header.addView(TextView(this).apply {
-            text = "返回"
-            setTextColor(txtPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(13f))
-            setPadding(dp(10f), dp(4f), dp(6f), dp(4f))
-            setOnClickListener {
-                vibrateTick()
-                panelMode = PanelMode.ALPHA_26
-                renderActivePanel()
-            }
-        })
-        outer.addView(header)
+    private fun buildNumberSymPanel(): View = buildNumberSymPanelView()
 
-        val dtRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(4f))
-        }
-        for ((chipLabel, insertVal) in phraseMgr.dynamicDateTimeSnippets()) {
-            dtRow.addView(TextView(this).apply {
-                text = chipLabel
-                gravity = Gravity.CENTER
-                setTextColor(bgAccent)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(13f))
-                typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(bgAccentSoft, 10f)
-                setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(dp(2f), 0, dp(2f), 0)
-                }
-                setOnClickListener {
-                    vibrateTick()
-                    commitDirectText(insertVal, bypassAutoSpace = true)
-                }
-            })
-        }
-        outer.addView(dtRow)
+    private fun buildEmojiSymPanel(): View = buildEmojiSymPanelView()
 
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (phrase in phraseMgr.getPhrases()) {
-            val itemRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = roundedBg(bgKeyAlpha, 11f)
-                setPadding(dp(12f), dp(9f), dp(8f), dp(9f))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(5f) }
-            }
-            itemRow.addView(TextView(this).apply {
-                text = phrase
-                setTextColor(txtPrimary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(15f))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener {
-                    vibrateTick()
-                    commitDirectText(maybeTraditional(phrase), bypassAutoSpace = true)
-                }
-            })
-            itemRow.addView(TextView(this).apply {
-                text = "删除"
-                setTextColor(txtSecondary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(12f))
-                setPadding(dp(8f), dp(4f), dp(6f), dp(4f))
-                setOnClickListener {
-                    vibrateTick()
-                    phraseMgr.removePhrase(phrase)
-                    renderActivePanel()
-                }
-            })
-            list.addView(itemRow)
-        }
-        scroll.addView(list)
-        outer.addView(scroll)
-        return outer
-    }
+    private fun buildClipboardPanel(): View = buildClipboardPanelView()
 
-    // -------------------------------------------------------------------------
-    // Expandable 4-Column Full Candidate Grid (`▾` Drawer)
-    // -------------------------------------------------------------------------
-
-    private fun buildExpandedCandidateGridPanel(): View {
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
-        }
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        for (rowItems in currentCandidates.chunked(4)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48f))
-                setPadding(0, dp(2f), 0, dp(2f))
-            }
-            for (cand in rowItems) {
-                val disp = maybeTraditional(cand.text)
-                val adaptiveSp = when {
-                    disp.length <= 2 -> 19.0f
-                    disp.length <= 4 -> 15.8f
-                    disp.length <= 6 -> 13.5f
-                    else -> 12.0f
-                }
-                row.addView(makeKeyButton(disp, weight = 1f, isFunc = false, customSp = adaptiveSp) {
-                    selectCandidate(cand)
-                }.apply {
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setOnLongClickListener { anchor ->
-                        val qKey = composingBuffer.toString()
-                        if (qKey.isNotEmpty()) {
-                            vibrateTick(strong = true, sourceView = anchor)
-                            candOverrides.showCandidateActionPopup(
-                                anchorView = anchor,
-                                isDarkTheme = isDarkTheme,
-                                queryKey = qKey,
-                                word = cand.text,
-                                onPinToggled = { refreshCandidates(updateEditorComposing = false) },
-                                onDeleted = { refreshCandidates(updateEditorComposing = false) },
-                                onUndoRequested = {
-                                    candOverrides.undoLastSuppress()
-                                    refreshCandidates(updateEditorComposing = false)
-                                }
-                            )
-                            true
-                        } else false
-                    }
-                })
-            }
-            repeat(4 - rowItems.size) {
-                row.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                })
-            }
-            grid.addView(row)
-        }
-        scroll.addView(grid)
-        outer.addView(scroll)
-
-        val bottomRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f))
-        }
-        bottomRow.addView(makeKeyButton("返回键盘", weight = 2f, isFunc = true) {
-            panelMode = PanelMode.ALPHA_26
-            expandCandBtn?.invalidate()
-            renderActivePanel()
-        })
-        bottomRow.addView(attachRepeatingBackspace(makeKeyButton("⌫ 退格", weight = 1f, isFunc = true) {
-            onBackspacePressed()
-        }))
-        outer.addView(bottomRow)
-        return outer
-    }
-
-    private fun buildNumberSymPanel(): View {
-        val inputCls = (currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
-        val isPhoneField = (inputCls == InputType.TYPE_CLASS_PHONE)
-        val rows = if (isPhoneField) {
-            arrayOf(
-                arrayOf("+", "1", "2", "3", "⌫"),
-                arrayOf("-", "4", "5", "6", "␣"),
-                arrayOf("*", "7", "8", "9", "#"),
-                arrayOf("返回", ",", ".", "0", "↵")
-            )
-        } else {
-            arrayOf(
-                arrayOf("+", "1", "2", "3", "⌫"),
-                arrayOf("-", "4", "5", "6", "␣"),
-                if (inputLang == InputLang.PURE_EN) arrayOf("*", "7", "8", "9", "/") else arrayOf("*", "7", "8", "9", "#"),
-                arrayOf("返回", ",", ".", "0", "↵")
-            )
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            isMotionEventSplittingEnabled = true
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            weightSum = 4f
-        }
-        for (r in rows) {
-            val rowView = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                isMotionEventSplittingEnabled = true
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
-            }
-            for ((idx, k) in r.withIndex()) {
-                val isFunc = idx == 0 || idx == 4
-                val w = if (idx in 1..3) 1.22f else 0.95f
-                val btn = makeKeyButton(k, weight = w, isFunc = isFunc, customSp = if (k.length == 1) 21f else 15.5f) {
-                    when (k) {
-                        "返回" -> {
-                            panelMode = PanelMode.ALPHA_26
-                            renderActivePanel()
-                        }
-                        "⌫" -> onBackspacePressed()
-                        "␣" -> currentInputConnection?.commitText(" ", 1)
-                        "↵" -> onEnterPressed()
-                        else -> onNumberOrMathDigitTapped(k)
-                    }
-                }
-                rowView.addView(if (k == "⌫") attachRepeatingBackspace(btn) else btn)
-            }
-            container.addView(rowView)
-        }
-        return container
-    }
-
-    private fun buildEmojiSymPanel(): View {
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
-        }
-
-        val tabScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36f))
-        }
-        val tabRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        for ((idx, cat) in SYMBOL_CATEGORIES.withIndex()) {
-            val active = idx == activeSymbolCategoryIdx
-            val tab = TextView(this).apply {
-                text = cat.title
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(14f))
-                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (active) bgAccent else txtSecondary)
-                background = roundedBg(if (active) bgAccentSoft else Color.TRANSPARENT, 12f)
-                setPadding(dp(13f), dp(5f), dp(13f), dp(5f))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(4f) }
-                setOnClickListener {
-                    vibrateTick()
-                    activeSymbolCategoryIdx = idx
-                    renderActivePanel()
-                }
-            }
-            tabRow.addView(tab)
-        }
-        tabScroll.addView(tabRow)
-        outer.addView(tabScroll)
-
-        val activeCat = SYMBOL_CATEGORIES[activeSymbolCategoryIdx.coerceIn(0, SYMBOL_CATEGORIES.lastIndex)]
-        val gridScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val gridWrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(2f), 0, dp(2f))
-        }
-        val cols = activeCat.columns
-        for (chunk in activeCat.items.chunked(cols)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(45f))
-                setPadding(0, dp(1.5f), 0, dp(1.5f))
-            }
-            for (sym in chunk) {
-                row.addView(makeKeyButton(sym, weight = 1f, isFunc = false) {
-                    commitDirectText(sym, bypassAutoSpace = true)
-                    if (sym in PAIRED_AUTO_CENTER_SYMBOLS) {
-                        moveCursorBy(-1, select = false)
-                    }
-                })
-            }
-            repeat(cols - chunk.size) {
-                row.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                })
-            }
-            gridWrap.addView(row)
-        }
-        gridScroll.addView(gridWrap)
-        outer.addView(gridScroll)
-
-        val bottomBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f))
-        }
-        bottomBar.addView(makeKeyButton("返回", weight = 1.25f, isFunc = true) {
-            panelMode = PanelMode.ALPHA_26
-            renderActivePanel()
-        })
-        bottomBar.addView(makeKeyButton("123", weight = 1.0f, isFunc = true) {
-            panelMode = PanelMode.NUMBER_SYM
-            renderActivePanel()
-        })
-        bottomBar.addView(makeKeyButton("空格", weight = 2.2f, isFunc = false) {
-            currentInputConnection?.commitText(" ", 1)
-        })
-        bottomBar.addView(makeKeyButton("⌫", weight = 1.15f, isFunc = true) {
-            onBackspacePressed()
-        })
-        outer.addView(bottomBar)
-        return outer
-    }
-
-    private fun buildClipboardPanel(): View {
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
-        }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(TextView(this).apply {
-            text = "剪贴板 · 点击粘贴，长按置顶"
-            setTextColor(txtSecondary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(12.5f))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(TextView(this).apply {
-            text = "清空"
-            setTextColor(bgAccent)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(13f))
-            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
-            setOnClickListener {
-                vibrateTick()
-                clipboardMgr.clearUnpinned()
-                renderActivePanel()
-            }
-        })
-        header.addView(TextView(this).apply {
-            text = "返回"
-            setTextColor(txtPrimary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(13f))
-            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
-            setOnClickListener {
-                vibrateTick()
-                panelMode = PanelMode.ALPHA_26
-                renderActivePanel()
-            }
-        })
-        outer.addView(header)
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val clips = clipboardMgr.getItems()
-        if (clips.isEmpty()) {
-            list.addView(TextView(this).apply {
-                text = "暂无剪贴板记录"
-                setTextColor(txtSecondary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(14f))
-                setPadding(dp(8f), dp(24f), dp(8f), dp(8f))
-            })
-        } else {
-            for (item in clips) {
-                val itemRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = roundedBg(bgKeyAlpha, 11f)
-                    setPadding(dp(12f), dp(9f), dp(8f), dp(9f))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(5f) }
-                }
-                itemRow.addView(TextView(this).apply {
-                    val prefix = if (item.pinned) "置顶 · " else ""
-                    text = prefix + item.text.replace('\n', ' ').take(90)
-                    setTextColor(if (item.pinned) bgAccent else txtPrimary)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(15f))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener {
-                        vibrateTick()
-                        commitDirectText(item.text, bypassAutoSpace = true)
-                    }
-                    setOnLongClickListener {
-                        vibrateTick(strong = true)
-                        clipboardMgr.togglePin(item.text)
-                        renderActivePanel()
-                        true
-                    }
-                })
-                itemRow.addView(TextView(this).apply {
-                    text = "+常用语"
-                    setTextColor(bgAccent)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(11.5f))
-                    background = roundedBg(bgAccentSoft, 8f)
-                    setPadding(dp(7f), dp(4f), dp(7f), dp(4f))
-                    setOnClickListener {
-                        vibrateTick()
-                        phraseMgr.addPhrase(item.text)
-                        Toast.makeText(this@CrispTypeInputMethodService, "已转存至常用语", Toast.LENGTH_SHORT).show()
-                    }
-                })
-                list.addView(itemRow)
-            }
-        }
-        scroll.addView(list)
-        outer.addView(scroll)
-        return outer
-    }
-
-    private fun buildVoiceDictationPanel(): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setPadding(dp(20f), dp(12f), dp(20f), dp(12f))
-        }
-
-        val curOpt = ImePrefs.ASR_MODEL_OPTIONS.firstOrNull { it.id == prefs.asrModelTier }
-        val ready = voiceEngine.canStartDictation(prefs)
-        voiceStatusText = TextView(this).apply {
-            text = if (ready) {
-                "正在流式听写 (${curOpt?.shortTitle ?: "离线引擎"})"
-            } else {
-                "尚未下载「${curOpt?.shortTitle ?: "离线语音模型"}」"
-            }
-            gravity = Gravity.CENTER
-            setTextColor(if (ready) bgAccent else Color.parseColor("#DC2626"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(16f))
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        box.addView(voiceStatusText)
-
-        voicePreviewText = TextView(this).apply {
-            text = if (ready) {
-                "请开始说话，点击下方按钮完成输入"
-            } else {
-                "可在轻言设置中下载离线语音模型"
-            }
-            gravity = Gravity.CENTER
-            setTextColor(txtSecondary)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(13.5f))
-            setPadding(dp(8f), dp(10f), dp(8f), dp(18f))
-        }
-        box.addView(voicePreviewText)
-
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48f))
-        }
-
-        if (ready) {
-            btnRow.addView(makeKeyButton("完成定稿", weight = 1.8f, isFunc = false, highlight = true) {
-                if (voiceEngine.isCurrentlyRecording()) stopVoiceAndCommit(autoReturnToKeyboard = false)
-                else startVoiceDictation()
-            })
-        }
-
-        btnRow.addView(makeKeyButton("返回键盘", weight = 1f, isFunc = true) {
-            if (voiceEngine.isCurrentlyRecording()) stopVoiceAndCommit(autoReturnToKeyboard = true)
-            else {
-                panelMode = PanelMode.ALPHA_26
-                renderActivePanel()
-            }
-        })
-
-        box.addView(btnRow)
-        return box
-    }
+    private fun buildVoiceDictationPanel(): View = buildVoiceDictationPanelView()
 
     // -------------------------------------------------------------------------
     // Real-Time In-Place Input-Box Voice Streaming Callbacks
@@ -2891,7 +2154,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun startVoiceDictation() {
+    internal fun startVoiceDictation() {
         if (!voiceEngine.canStartDictation(prefs)) {
             showInlineStreamingBanner("尚未下载语音模型，可在轻言设置中下载")
             return
@@ -2904,7 +2167,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         voiceEngine.startRecording(prefs, voiceCallback)
     }
 
-    private fun stopVoiceAndCommit(autoReturnToKeyboard: Boolean = false) {
+    internal fun stopVoiceAndCommit(autoReturnToKeyboard: Boolean = false) {
         voiceEngine.stopAndTranscribe(prefs, object : SherpaVoiceEngine.Listener {
             override fun onAudioLevel(rmsDb: Float, elapsedSec: Float) =
                 voiceCallback.onAudioLevel(rmsDb, elapsedSec)
@@ -3022,7 +2285,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun refreshCandidates(updateEditorComposing: Boolean = true) {
+    internal fun refreshCandidates(updateEditorComposing: Boolean = true) {
         val raw = composingBuffer.toString()
         if (raw.isEmpty()) {
             if (updateEditorComposing && isEditorComposingActive) {
@@ -3296,7 +2559,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         refreshCandidates(updateEditorComposing = false)
     }
 
-    private fun selectCandidate(cand: BilingualLexiconEngine.Candidate) {
+    internal fun selectCandidate(cand: BilingualLexiconEngine.Candidate) {
         val raw = composingBuffer.toString()
         val prev = lastCommittedWord
         val consumedCount = cand.consumedLen.coerceIn(1, raw.length.coerceAtLeast(1))
@@ -3397,7 +2660,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         refreshCandidates(updateEditorComposing = false)
     }
 
-    private fun commitDirectText(text: String, bypassAutoSpace: Boolean = false, fromVoice: Boolean = false) {
+    internal fun commitDirectText(text: String, bypassAutoSpace: Boolean = false, fromVoice: Boolean = false) {
         if (text.isEmpty()) return
         val ic = currentInputConnection ?: return
         val prefixSpace = if (!bypassAutoSpace) resolveLeadingAutoSpace(ic, text[0]) else ""
@@ -3510,7 +2773,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         refreshCandidates(updateEditorComposing = false)
     }
 
-    private fun onBackspacePressed() {
+    internal fun onBackspacePressed() {
         lastSpaceCommitUptimeMs = 0L
         if (composingBuffer.isNotEmpty()) {
             composingBuffer.deleteCharAt(composingBuffer.length - 1)
@@ -3541,7 +2804,9 @@ class CrispTypeInputMethodService : InputMethodService() {
                     }
                 }
                 lastAutoSmartDotUptimeMs = 0L
-                ic.deleteSurroundingText(1, 0)
+                val beforeCluster = runCatching { ic.getTextBeforeCursor(14, 0)?.toString() }.getOrNull().orEmpty()
+                val delUnits = EmojiAndKaomojiSuite.computeLastGraphemeClusterLength(beforeCluster).coerceAtLeast(1)
+                ic.deleteSurroundingText(delUnits, 0)
             }
             refreshCandidates(updateEditorComposing = false)
         }
@@ -3671,7 +2936,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         refreshCandidates(updateEditorComposing = false)
     }
 
-    private fun attachRepeatingBackspace(btn: TextView): TextView {
+    internal fun attachRepeatingBackspace(btn: TextView): TextView {
         var repeatTicks = 0
         val repeatTask = object : Runnable {
             override fun run() {
@@ -3763,7 +3028,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         refreshCandidates(updateEditorComposing = false)
     }
 
-    private fun onEnterPressed() {
+    internal fun onEnterPressed() {
         lastSpaceCommitUptimeMs = 0L
         if (composingBuffer.isNotEmpty()) {
             val wasPureEn = (inputLang == InputLang.PURE_EN)
@@ -3786,14 +3051,14 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun moveCursorBy(delta: Int, select: Boolean = false) {
+    internal fun moveCursorBy(delta: Int, select: Boolean = false) {
         val keyCode = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
         repeat(abs(delta).coerceAtMost(4)) {
             sendCursorDpadKey(keyCode, select = select)
         }
     }
 
-    private fun makeKeyButton(
+    internal fun makeKeyButton(
         label: String,
         weight: Float,
         isFunc: Boolean,
@@ -3806,23 +3071,27 @@ class CrispTypeInputMethodService : InputMethodService() {
             isFunc -> bgKeyFunc
             else -> bgKeyAlpha
         }
+        val stroke = if (highlight) Color.TRANSPARENT else panelBorderColor()
         val color = if (highlight) Color.WHITE else txtPrimary
         val textSp = if (customSp > 0f) {
             customSp
         } else {
             when {
                 label.length == 1 -> 19.5f
-                label.length == 2 -> 16.5f
-                label.length <= 4 -> 14.5f
+                label.length == 2 -> 16.0f
+                label.length <= 4 -> 14.2f
                 else -> 12.5f
             }
         }
         return TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
+            if (highlight || isFunc || label.all { it.isDigit() }) {
+                typeface = boldMediumTypeface
+            }
             setTextColor(color)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp(textSp))
-            background = roundedBg(fill, 10.5f)
+            background = pressableSurfaceBg(fill, radiusDp = 10.5f, strokeColor = stroke)
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
             lp.setMargins(dp(2.5f), dp(1.5f), dp(2.5f), dp(1.5f))
             layoutParams = lp
