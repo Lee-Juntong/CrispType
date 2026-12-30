@@ -27,11 +27,6 @@ import java.util.TimeZone
 import java.util.concurrent.Executors
 import kotlin.math.pow
 
-/**
- * CrispType (轻言) v2.0.0 — Flagship X-Axis Linear-Motor Semantic Haptics,
- * rime-ice Dynamic Candidate Macros (Date/Time/Lunar/Calculator/Emoji),
- * Context-Aware Alternating Quotes, Incognito/Auto-English Policy & Optional Top Number Row.
- */
 object LinearMotorHaptics {
     const val TIER_OFF = 0
     const val TIER_SOFT = 1
@@ -225,25 +220,25 @@ object DynamicCandidateMacros {
 
         return when (key) {
             "rq", "date" -> listOf(
-                MacroCandidate(formatWithTz("yyyy-MM-dd", dateObj, timeZone), "日期", 1),
-                MacroCandidate(formatWithTz("yyyy年MM月dd日", dateObj, timeZone), "日期", 2),
-                MacroCandidate(formatWithTz("yyyy/MM/dd", dateObj, timeZone), "日期", 3)
+                MacroCandidate(formatWithTz("yyyy-MM-dd", dateObj, timeZone), "日期", 2),
+                MacroCandidate(formatWithTz("yyyy年MM月dd日", dateObj, timeZone), "日期", 3),
+                MacroCandidate(formatWithTz("yyyy/MM/dd", dateObj, timeZone), "日期", 4)
             )
             "sj", "time" -> listOf(
-                MacroCandidate(formatWithTz("HH:mm", dateObj, timeZone), "时间", 1),
-                MacroCandidate(formatWithTz("HH:mm:ss", dateObj, timeZone), "时间", 2)
+                MacroCandidate(formatWithTz("HH:mm", dateObj, timeZone), "时间", 2),
+                MacroCandidate(formatWithTz("HH:mm:ss", dateObj, timeZone), "时间", 3)
             )
             "xq" -> {
                 val cnChar = WEEKDAY_CN[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
                 listOf(
-                    MacroCandidate("星期$cnChar", "星期", 1),
-                    MacroCandidate("周$cnChar", "星期", 2)
+                    MacroCandidate("星期$cnChar", "星期", 2),
+                    MacroCandidate("周$cnChar", "星期", 3)
                 )
             }
-            "dt" -> listOf(MacroCandidate(formatWithTz("yyyy-MM-dd HH:mm", dateObj, timeZone), "日期时间", 1))
-            "ts" -> listOf(MacroCandidate((nowMillis / 1000L).toString(), "时间戳", 1))
+            "dt" -> listOf(MacroCandidate(formatWithTz("yyyy-MM-dd HH:mm", dateObj, timeZone), "日期时间", 2))
+            "ts" -> listOf(MacroCandidate((nowMillis / 1000L).toString(), "时间戳", 2))
             "nl", "lunar" -> resolveLunarCandidates(nowMillis, timeZone)
-            else -> emptyList()
+            else -> EmojiAndKaomojiSuite.resolveShortcutCandidates(key)
         }
     }
 
@@ -264,8 +259,8 @@ object DynamicCandidateMacros {
         val yIdx = (cycleYear - 1).mod(60)
         val leapPrefix = if (isLeap) "闰" else ""
         listOf(
-            MacroCandidate("农历${HEAVENLY_STEMS[yIdx % 10]}${EARTHLY_BRANCHES[yIdx % 12]}年${leapPrefix}${LUNAR_MONTH_NAMES[monthIndex]}${LUNAR_DAY_NAMES[dayIndex]}", "农历", 1),
-            MacroCandidate("农历${leapPrefix}${LUNAR_MONTH_NUMERIC[monthIndex]}${LUNAR_DAY_NAMES[dayIndex]}", "农历", 2)
+            MacroCandidate("农历${HEAVENLY_STEMS[yIdx % 10]}${EARTHLY_BRANCHES[yIdx % 12]}年${leapPrefix}${LUNAR_MONTH_NAMES[monthIndex]}${LUNAR_DAY_NAMES[dayIndex]}", "农历", 2),
+            MacroCandidate("农历${leapPrefix}${LUNAR_MONTH_NUMERIC[monthIndex]}${LUNAR_DAY_NAMES[dayIndex]}", "农历", 3)
         )
     } catch (_: Throwable) {
         emptyList()
@@ -436,8 +431,14 @@ object DynamicCandidateMacros {
         "bug" to "🐛", "测试" to "🧪", "搜索" to "🔍", "链接" to "🔗", "文件夹" to "📁"
     )
 
-    fun decorateWithEmoji(topWord: String): String? = WORD_TO_EMOJI[topWord.trim().lowercase(Locale.ROOT)]
-        ?: WORD_TO_EMOJI[topWord.trim()]
+    fun decorateWithExpressions(topWord: String): List<String> {
+        val rich = EmojiAndKaomojiSuite.lookupInlineDecorations(topWord)
+        if (rich.isNotEmpty()) return rich
+        val fallback = WORD_TO_EMOJI[topWord.trim().lowercase(Locale.ROOT)] ?: WORD_TO_EMOJI[topWord.trim()]
+        return if (fallback != null) listOf(fallback) else emptyList()
+    }
+
+    fun decorateWithEmoji(topWord: String): String? = decorateWithExpressions(topWord).firstOrNull()
 }
 
 object SmartQuoteAndContextHelper {

@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: LicenseRef-MITNC-1.1
 # Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3) and global equivalents; see LICENSE.
 """
-Compiles `cn_lexicon.tsv`, `en_lexicon.tsv`, and a curated permissive Mandarin contextual
-Bigram table into a flat little-endian memory-mapped binary asset (`assets/crisptype_mmap.bin`,
-stored uncompressed `ZIP_STORED` inside the APK for <2ms zero-copy `MappedByteBuffer` mapping).
+Compiles `cn_lexicon.tsv`, `en_lexicon.tsv`, Mainstream Conversational Mandarin Frequency
+Calibration, and a curated permissive Mandarin contextual Bigram table into a flat little-endian
+memory-mapped binary asset (`assets/crisptype_mmap.bin`, stored uncompressed `ZIP_STORED` inside
+the APK for <2ms zero-copy `MappedByteBuffer` mapping).
 """
 import struct
 from pathlib import Path
@@ -35,6 +36,121 @@ def compute_pair_hash64(prev_word: str, next_word: str) -> int:
         h = ((h ^ (c & 0xFF)) * FNV_PRIME_64) & MASK64
         h = ((h ^ ((c >> 8) & 0xFF)) * FNV_PRIME_64) & MASK64
     return to_signed_64(h)
+
+
+# Mainstream Conversational Mandarin Core Phrase Calibration (v2.2.0):
+# Ensures 2-letter and 3-letter Jianpin (`dz`, `zj`, `ds`, `sj`, `dj`, `sh`, `hh`, `wl`, `zc`, etc.)
+# match natural everyday Chinese typing expectations instead of synthetic buzzwords.
+CORE_MANDARIN_WEIGHTS = {
+    ("wo'men", "我们"): 96000, ("ni'men", "你们"): 82000, ("ta'men", "他们"): 84000,
+    ("zi'ji", "自己"): 92000, ("da'jia", "大家"): 86000, ("zan'men", "咱们"): 62000,
+    ("shen'me", "什么"): 95000, ("zen'me", "怎么"): 93000, ("zhe'me", "这么"): 68000, ("na'me", "那么"): 64000,
+    ("zhe'ge", "这个"): 92000, ("na'ge", "那个"): 84000, ("zhe'li", "这里"): 72000, ("na'li", "那里"): 64000,
+    ("zhe'yang", "这样"): 78000, ("na'yang", "那样"): 56000, ("zen'yang", "怎样"): 54000,
+    ("ke'yi", "可以"): 96000, ("mei'you", "没有"): 95000, ("zhi'dao", "知道"): 88000,
+    ("jue'de", "觉得"): 86000, ("xian'zai", "现在"): 90000, ("shi'hou", "时候"): 90000,
+    ("yi'jing", "已经"): 84000, ("hai'shi", "还是"): 85000, ("jiu'shi", "就是"): 86000,
+    ("bu'shi", "不是"): 85000, ("dou'shi", "都是"): 76000, ("dan'shi", "但是"): 88000,
+    ("yin'wei", "因为"): 84000, ("suo'yi", "所以"): 82000, ("ru'guo", "如果"): 85000,
+    ("sui'ran", "虽然"): 76000, ("bu'guo", "不过"): 74000, ("er'qie", "而且"): 72000,
+    ("huo'zhe", "或者"): 70000, ("ran'hou", "然后"): 78000, ("ling'wai", "另外"): 72000,
+    ("qi'shi", "其实"): 78000, ("ke'neng", "可能"): 78000, ("ying'gai", "应该"): 76000,
+    ("xu'yao", "需要"): 84000, ("xi'wang", "希望"): 74000, ("xi'huan", "喜欢"): 78000,
+    ("gan'jue", "感觉"): 76000, ("wen'ti", "问题"): 84000, ("yi'ge", "一个"): 88000,
+    ("yi'xia", "一下"): 78000, ("yi'qi", "一起"): 76000, ("yi'zhi", "一直"): 72000,
+    ("yi'ban", "一般"): 66000, ("yi'yang", "一样"): 72000, ("yi'hou", "以后"): 68000,
+    ("yi'qian", "以前"): 64000, ("zhi'qian", "之前"): 72000, ("zhi'hou", "之后"): 72000,
+    ("zhi'jie", "直接"): 78000, ("zhi'jian", "之间"): 64000, ("zui'jin", "最近"): 82000,
+    ("zui'hou", "最后"): 70000, ("zong'jie", "总结"): 62000, ("zai'jia", "在家"): 58000,
+    ("zeng'jia", "增加"): 56000, ("zong'he", "综合"): 56000, ("zhang'hao", "账号"): 58000,
+
+    # `dz` & high-frequency 2-initial daily words
+    ("da'zi", "打字"): 74000, ("di'zhi", "地址"): 71000, ("dian'zi", "电子"): 66000,
+    ("dao'zhi", "导致"): 64000, ("dian'zan", "点赞"): 58000, ("dong'zuo", "动作"): 55000,
+    ("dui'zhang", "队长"): 52000, ("du'zi", "独自"): 48000, ("du'zhe", "读者"): 46000,
+    ("duo'zhong", "多种"): 45000, ("ding'zhi", "定制"): 44000, ("da'zi", "搭子"): 32000,
+
+    # Daily life, time, communication, work & tech
+    ("shi'jian", "时间"): 86000, ("shou'ji", "手机"): 83000, ("shu'ju", "数据"): 74000,
+    ("shi'jie", "世界"): 70000, ("shui'jiao", "睡觉"): 68000, ("she'ji", "设计"): 66000,
+    ("sheng'ji", "升级"): 60000, ("shi'ji", "实际"): 58000, ("shi'jian", "事件"): 52000,
+    ("jin'tian", "今天"): 86000, ("ming'tian", "明天"): 82000, ("zuo'tian", "昨天"): 78000,
+    ("xuan'ze", "选择"): 76000, ("xia'zai", "下载"): 72000, ("xian'zhi", "限制"): 56000, ("xi'zao", "洗澡"): 52000,
+    ("gong'zuo", "工作"): 82000, ("guan'zhu", "关注"): 68000, ("ge'zhong", "各种"): 64000,
+    ("gong'zi", "工资"): 58000, ("gui'ze", "规则"): 54000,
+    ("peng'you", "朋友"): 82000, ("pian'yi", "便宜"): 58000, ("pin'yin", "拼音"): 56000,
+    ("dian'nao", "电脑"): 74000, ("dong'xi", "东西"): 80000, ("da'xue", "大学"): 68000,
+    ("duan'xin", "短信"): 56000, ("dan'xin", "担心"): 58000, ("dui'xiang", "对象"): 56000,
+    ("di'fang", "地方"): 74000, ("duo'shao", "多少"): 74000, ("dang'shi", "当时"): 64000,
+    ("da'suan", "打算"): 62000, ("dian'shi", "电视"): 56000,
+    ("dian'ji", "点击"): 66000, ("duo'jiu", "多久"): 60000, ("deng'ji", "等级"): 52000,
+    ("sheng'huo", "生活"): 76000, ("she'hui", "社会"): 70000, ("shang'hai", "上海"): 68000,
+    ("shuo'hua", "说话"): 66000, ("shi'he", "适合"): 62000,
+    ("ha'ha", "哈哈"): 86000, ("hao'hao", "好好"): 68000, ("hen'hao", "很好"): 66000,
+    ("hai'hao", "还好"): 64000, ("he'he", "呵呵"): 52000, ("hei'hei", "嘿嘿"): 48000,
+    ("xie'xie", "谢谢"): 84000, ("xin'xi", "信息"): 76000, ("xue'xi", "学习"): 75000,
+    ("xue'xiao", "学校"): 70000, ("xiao'xi", "消息"): 72000, ("xiu'xi", "休息"): 64000,
+    ("wei'le", "为了"): 78000, ("wei'lai", "未来"): 72000, ("wang'luo", "网络"): 68000,
+    ("wu'li", "物理"): 54000, ("wu'liao", "无聊"): 52000,
+    ("zheng'chang", "正常"): 74000, ("zhi'chi", "支持"): 76000, ("zhe'ci", "这次"): 68000,
+    ("zhu'ce", "注册"): 62000, ("zao'can", "早餐"): 54000,
+    ("xia'ci", "下次"): 70000, ("xian'chang", "现场"): 66000, ("xuan'chuan", "宣传"): 56000,
+    ("xing'cheng", "行程"): 54000,
+    ("ping'tai", "平台"): 72000, ("pu'tong", "普通"): 66000,
+    ("gai'bian", "改变"): 66000, ("guan'bi", "关闭"): 64000, ("gen'ben", "根本"): 62000, ("gong'bu", "公布"): 56000,
+    ("tui'jian", "推荐"): 70000, ("tiao'jian", "条件"): 66000, ("ti'jiao", "提交"): 62000, ("tong'ji", "统计"): 58000,
+    ("xia'lai", "下来"): 68000, ("xiao'lv", "效率"): 66000, ("xi'lie", "系列"): 62000,
+    ("xin'li", "心里"): 60000, ("xin'li", "心理"): 58000,
+    ("shu'liang", "数量"): 64000, ("shun'li", "顺利"): 62000, ("shi'li", "实力"): 58000, ("si'lu", "思路"): 56000,
+    ("ben'lai", "本来"): 66000, ("bi'li", "比例"): 60000, ("ban'li", "办理"): 58000, ("bao'liu", "保留"): 56000,
+    ("qian'mian", "前面"): 66000, ("quan'mian", "全面"): 62000, ("qian'ming", "签名"): 54000,
+    ("hou'mian", "后面"): 68000, ("hao'ma", "号码"): 60000, ("hua'mian", "画面"): 58000,
+    ("tu'pian", "图片"): 68000, ("tou'piao", "投票"): 52000,
+    ("fa'piao", "发票"): 58000, ("fen'pei", "分配"): 54000,
+    ("shu'ru", "输入"): 68000, ("sheng'ri", "生日"): 62000, ("shou'ru", "收入"): 58000,
+    ("shuo'ming", "说明"): 66000, ("shang'mian", "上面"): 64000, ("sheng'ming", "生命"): 56000, ("shi'ma", "是吗"): 54000,
+    ("wai'mian", "外面"): 66000, ("wan'mei", "完美"): 62000, ("wo'mei", "我没"): 56000, ("wen'ming", "文明"): 54000,
+    ("zhou'mo", "周末"): 60000, ("zheng'ming", "证明"): 58000, ("zhuan'men", "专门"): 56000,
+    ("kan'kan", "看看"): 72000, ("fang'fa", "方法"): 70000, ("jian'dan", "简单"): 68000,
+    ("ji'de", "记得"): 66000, ("jue'ding", "决定"): 68000, ("ji'shu", "技术"): 72000,
+    ("jie'shao", "介绍"): 64000, ("jie'shu", "结束"): 64000, ("jie'shou", "接受"): 60000,
+    ("zhen'de", "真的"): 78000, ("zi'dong", "自动"): 66000, ("zhong'dian", "重点"): 64000,
+    ("zui'da", "最大"): 62000, ("zhao'dao", "找到"): 64000,
+    ("bu'hui", "不会"): 78000, ("bu'neng", "不能"): 76000, ("bu'yao", "不要"): 76000,
+    ("bu'yong", "不用"): 70000, ("bu'hao", "不好"): 66000,
+    ("chu'lai", "出来"): 72000, ("qi'lai", "起来"): 70000, ("hui'lai", "回来"): 68000,
+    ("jin'lai", "进来"): 58000, ("guo'lai", "过来"): 68000,
+    ("ni'hao", "你好"): 88000, ("zai'jian", "再见"): 68000, ("wan'an", "晚安"): 64000,
+    ("chi'fan", "吃饭"): 68000, ("chu'fa", "出发"): 62000, ("chong'fu", "重复"): 54000,
+    ("che'hui", "撤回"): 56000, ("chang'he", "场合"): 52000,
+    ("zheng'zai", "正在"): 74000, ("zhen'zheng", "真正"): 64000, ("zhe'zhong", "这种"): 68000,
+    ("ruan'jian", "软件"): 66000, ("xi'tong", "系统"): 70000, ("dai'ma", "代码"): 64000,
+    ("she'zhi", "设置"): 68000, ("gong'neng", "功能"): 68000, ("geng'xin", "更新"): 64000,
+    ("wei'shen'me", "为什么"): 92000, ("bu'zhi'dao", "不知道"): 88000, ("zen'me'yang", "怎么样"): 84000,
+    ("zen'me'ban", "怎么办"): 80000, ("mei'guan'xi", "没关系"): 76000, ("bu'hao'yi'si", "不好意思"): 78000,
+    ("de'shi'hou", "的时候"): 80000, ("shi'bu'shi", "是不是"): 82000, ("ke'bu'ke'yi", "可不可以"): 74000,
+    ("you'mei'you", "有没有"): 82000, ("cha'bu'duo", "差不多"): 76000,
+}
+
+BRAND_EXEMPT = {("qing'yan", "轻言"), ("qing'yan'shu'ru'fa", "轻言输入法")}
+ARCHAIC_DEMOTE = {("shen'me", "甚么"): 3200}
+
+
+def calibrate_cn_weight(py: str, wd: str, wt: int):
+    syls = [s for s in py.split("'") if s]
+    if len(wd) >= 2 and len(syls) != len(wd):
+        return None
+    key = (py, wd)
+    if key in ARCHAIC_DEMOTE:
+        return ARCHAIC_DEMOTE[key]
+    if key in CORE_MANDARIN_WEIGHTS:
+        base_natural = 0 if (wt >= 52000 and wt % 500 == 0) else wt
+        return max(base_natural, CORE_MANDARIN_WEIGHTS[key])
+    if key in BRAND_EXEMPT:
+        return wt
+    if len(wd) >= 2 and wt >= 52000 and wt % 500 == 0:
+        return 16000 + (wt - 52000) // 10
+    return wt
 
 
 # High-signal permissive daily Mandarin & tech contextual Bigram collocations
@@ -74,8 +190,7 @@ def build():
         h = compute_pair_hash64(w1, w2)
         bigram_map[h] = max(bigram_map.get(h, 0), bonus)
 
-    # Also mine natural 4-character idioms/compounds (AB + CD) from cn_lexicon.tsv for rich 2+2 contextual bigrams!
-    cn_entries = []
+    merged_cn = {}
     two_char_freq = {}
     cn_tsv = ASSETS / "cn_lexicon.tsv"
     for line in cn_tsv.read_text(encoding="utf-8").splitlines():
@@ -86,9 +201,22 @@ def build():
             continue
         py, wd, wt_s = parts[0].strip(), parts[1].strip(), parts[2].strip()
         try:
-            wt = int(wt_s)
+            raw_wt = int(wt_s)
         except ValueError:
             continue
+        wt = calibrate_cn_weight(py, wd, raw_wt)
+        if wt is None:
+            continue
+        key = (py, wd)
+        if wt > merged_cn.get(key, -1):
+            merged_cn[key] = wt
+
+    for (py, wd), cwt in CORE_MANDARIN_WEIGHTS.items():
+        if cwt > merged_cn.get((py, wd), -1):
+            merged_cn[(py, wd)] = cwt
+
+    cn_entries = []
+    for (py, wd), wt in sorted(merged_cn.items(), key=lambda kv: (-kv[1], kv[0][0])):
         py_b = py.encode("ascii", errors="ignore")
         wd_b = wd.encode("utf-8")
         if 1 <= len(py_b) <= 250 and 1 <= len(wd_b) <= 250:

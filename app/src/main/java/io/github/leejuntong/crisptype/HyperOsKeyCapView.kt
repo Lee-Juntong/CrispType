@@ -21,14 +21,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-/**
- * CrispType (轻言) v1.5.0 — Zero-Lag Multi-Touch Rollover HyperOS Keycap View:
- *
- * - Instant `onPressFeedback` on `ACTION_DOWN` (zero-latency tactile response)
- * - In-place property mutation + `invalidate()` (zero View recreation during fast typing or Shift/CapsLock)
- * - Generous `24dp` fast-typing touch-slop forgiveness so rapid two-thumb rolls never drop keystrokes
- * - 60fps unclipped floating swipe-up blue symbol capsule & pulse ring animation
- */
 class HyperOsKeyCapView(
     context: Context,
     var primaryText: String = "",
@@ -292,13 +284,18 @@ class HyperOsKeyCapView(
                     canvas.drawText(",", cx, textBase, actionTextPaint)
                     actionTextPaint.alpha = 255
                 } else {
-                    primaryPaint.color = txtColor
-                    primaryPaint.alpha = primaryAlpha
-                    primaryPaint.textSize = if (primaryText.length == 1) sp(20.5f) else sp(16.2f)
-                    val fm = primaryPaint.fontMetrics
+                    val paintToUse = if (isFuncKey && primaryText.length >= 2) actionTextPaint else primaryPaint
+                    paintToUse.color = txtColor
+                    paintToUse.alpha = primaryAlpha
+                    paintToUse.textSize = when {
+                        primaryText.length == 1 -> sp(20.5f)
+                        primaryText.length <= 4 -> sp(15.2f)
+                        else -> sp(13.8f)
+                    }
+                    val fm = paintToUse.fontMetrics
                     val textBase = cy - (fm.ascent + fm.descent) / 2f
-                    canvas.drawText(primaryText, cx, textBase, primaryPaint)
-                    primaryPaint.alpha = 255
+                    canvas.drawText(primaryText, cx, textBase, paintToUse)
+                    paintToUse.alpha = 255
                 }
             }
         }
@@ -447,34 +444,27 @@ class HyperOsKeyCapView(
     }
 
     private fun drawSpaceMicVector(canvas: Canvas, cx: Float, cy: Float, trayColor: Int, micColor: Int) {
-        iconStrokePaint.color = when {
-            isVoiceRecordingActive -> if (isDarkTheme) Color.parseColor("#60A5FA") else Color.parseColor("#2563EB")
-            isActiveHighlight -> Color.parseColor("#3B82F6")
-            else -> micColor
+        if (isVoiceRecordingActive || isActiveHighlight) {
+            iconStrokePaint.color = if (isDarkTheme) Color.parseColor("#60A5FA") else Color.parseColor("#2563EB")
+            iconStrokePaint.strokeWidth = dp(1.65f)
+            val micCy = cy - dp(2.2f)
+            val capW = dp(2.5f)
+            val capH = dp(4.2f)
+            val capRect = RectF(cx - capW, micCy - capH, cx + capW, micCy + capH * 0.6f)
+            canvas.drawRoundRect(capRect, capW, capW, iconStrokePaint)
+            val arcR = dp(4.8f)
+            val arcRect = RectF(cx - arcR, micCy - dp(2.5f), cx + arcR, micCy + dp(4.6f))
+            canvas.drawArc(arcRect, 0f, 180f, false, iconStrokePaint)
+            canvas.drawLine(cx, micCy + dp(4.6f), cx, micCy + dp(7.2f), iconStrokePaint)
+        } else {
+            iconFillPaint.color = micColor
+            iconFillPaint.alpha = if (isDarkTheme) 115 else 95
+            val barHalfW = dp(18.0f)
+            val barTop = cy + dp(5.5f)
+            floatRect.set(cx - barHalfW, barTop, cx + barHalfW, barTop + dp(2.4f))
+            canvas.drawRoundRect(floatRect, dp(1.2f), dp(1.2f), iconFillPaint)
+            iconFillPaint.alpha = 255
         }
-        iconStrokePaint.strokeWidth = dp(1.6f)
-        val micCy = cy - dp(3.5f)
-        val capW = dp(2.5f)
-        val capH = dp(4.2f)
-        val capRect = RectF(cx - capW, micCy - capH, cx + capW, micCy + capH * 0.6f)
-        canvas.drawRoundRect(capRect, capW, capW, iconStrokePaint)
-
-        val arcR = dp(4.8f)
-        val arcRect = RectF(cx - arcR, micCy - dp(2.5f), cx + arcR, micCy + dp(4.6f))
-        canvas.drawArc(arcRect, 0f, 180f, false, iconStrokePaint)
-        canvas.drawLine(cx, micCy + dp(4.6f), cx, micCy + dp(7.2f), iconStrokePaint)
-
-        iconStrokePaint.color = trayColor
-        iconStrokePaint.strokeWidth = dp(1.9f)
-        val trayHalfW = dp(16.5f)
-        val trayTopY = cy + dp(6.2f)
-        val trayBotY = cy + dp(10.0f)
-        iconPath.reset()
-        iconPath.moveTo(cx - trayHalfW, trayTopY)
-        iconPath.lineTo(cx - trayHalfW, trayBotY)
-        iconPath.lineTo(cx + trayHalfW, trayBotY)
-        iconPath.lineTo(cx + trayHalfW, trayTopY)
-        canvas.drawPath(iconPath, iconStrokePaint)
     }
 
     private fun drawLangSwitchText(canvas: Canvas, cx: Float, cy: Float, mainColor: Int, mutedColor: Int) {
@@ -511,7 +501,6 @@ class HyperOsKeyCapView(
                 downX = event.x
                 downY = event.y
                 invalidate()
-                // Fire tactile vibration feedback immediately on finger contact (zero lag!)
                 onPressFeedback?.invoke()
                 if (onSwipeUpOrHold != null) {
                     mainHandler.postDelayed(longPressRunnable, 330L)
@@ -541,7 +530,6 @@ class HyperOsKeyCapView(
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // Multi-thumb rollover: if a second pointer touches this key directly, flush current tap immediately
                 if (!holdConsumed && isPressedDown) {
                     mainHandler.removeCallbacks(longPressRunnable)
                     dragUpProgress = 0f
@@ -556,7 +544,6 @@ class HyperOsKeyCapView(
                 dragUpProgress = 0f
                 invalidate()
                 if (!holdConsumed && wasPressed) {
-                    // Forgiving fast-typing slop (up to 26dp outside key edges still registers cleanly!)
                     val slop = dp(26f)
                     val insideExtended = event.x in -slop..(width + slop) && event.y in -slop..(height + slop)
                     if (insideExtended) {

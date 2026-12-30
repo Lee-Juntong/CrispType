@@ -16,9 +16,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Persistent Quick Phrases (常用语) manager with dynamic date/time chips.
- */
 class QuickPhraseManager(context: Context) {
     private val prefs = context.getSharedPreferences("crisptype_quick_phrases", Context.MODE_PRIVATE)
 
@@ -86,10 +83,6 @@ class QuickPhraseManager(context: Context) {
     }
 }
 
-/**
- * Lightweight, zero-dependency Simplified -> Traditional Chinese character converter
- * covering daily high-frequency Simplified characters and common phrases.
- */
 object TraditionalChineseConverter {
     private val S2T_PAIRS = arrayOf(
         "万萬","与與","专專","业業","东東","丝絲","丢丟","两兩","严嚴","丧喪","个個","丰豐","临臨","为為","丽麗","举舉","么麼","义義","乌烏","乐樂",
@@ -172,7 +165,7 @@ object TraditionalChineseConverter {
         "闵閔","闶閌","闷悶","闸閘","闹鬧","闺閨","闻聞","闼闥","闽閩","闾閭","闿闓","阀閥","阁閣","阂閡","阃閫","阄鬮","阅閱","阆閬","阉閹","阎閻",
         "阏閼","阐闡","阑闌","阒闃","阔闊","阕闋","阖闔","阗闐","阙闕","阚闞","队隊","阳陽","阴陰","阵陣","阶階","际際","陆陸","陇隴","陈陳","陉陘",
         "陕陝","陧隉","陨隕","险險","随隨","隐隱","隶隸","隽雋","难難","雏雛","雠讎","雳靂","雾霧","霁霽","霉黴","霭靄","靓靚","静靜","靥靨","鞑韃",
-        "鞒鞽","鞯韉","鞴鞴","韦韋","韧韌","韨韍","韩韓","韪韙","韫韞","韬韜","韵韻","页頁","顶頂","顷頃","顸頇","项項","顺順","须須","顼頊","顽頑",
+        "鞒鞽","鞯韉","鞴鞴","韦韋","韧韌","韨韍","韩韓","韪韪","韫韞","韬韜","韵韻","页頁","顶頂","顷頃","顸頇","项項","顺順","须須","顼頊","顽頑",
         "顾顧","顿頓","颀頎","颁頒","颂頌","颃頏","预預","颅顱","领領","颇頗","颈頸","颉頡","颊頰","颌頜","颍潁","颏頦","颐頤","频頻","颓頹","颔頷",
         "颖穎","颗顆","题題","颙顒","颚顎","颛顓","颜顏","额額","颞顳","颟顢","颠顛","颡顙","颢顥","颤顫","颦顰","颧顴","风風","飏颺","飐颭","飑颮",
         "飒颯","飓颶","飕颼","飘飄","飙飆","飚飆","飞飛","飨饗","餍饜","饥饑","饧餳","饨飩","饩餼","饪飪","饫飫","饬飭","饭飯","饮飲","饯餞","饰飾",
@@ -194,7 +187,7 @@ object TraditionalChineseConverter {
         "谭譚","谮譖","谯譙","谰讕","谱譜","谲譎","谳讞","谴譴","谵譫","谶讖","贝貝","贞貞","负負","财財","贡貢","贫貧","货貨","质質","贩販","贪貪",
         "贬貶","购購","贮貯","贯貫","贰貳","贱賤","贲賁","贳貰","贴貼","贵貴","贶貺","贷貸","贸貿","费費","贺賀","贻貽","贼賊","贽贄","贾賈","贿賄",
         "赀貲","赁賃","赂賂","赃贓","资資","赅賅","赆贐","赇賕","赈賑","赉賚","赊賒","赋賦","赌賭","赍齎","赎贖","赏賞","赐賜","赑贔","赒賙","赓賡",
-        "赔賠","赕賧","赖賴","赗賵","赘贅","赙賻","赚賺","赛賽","赜賾","赝贗","赞贊","赟贇","赠贈","赡贍","赢贏","赣贛","车車","轧軋","轨軌","轩軒",
+        "赔賠","赕賧","赖賴","赗賵","赘贅","赙賻","赚賺","赛賽","赜賾","赝贋","赞贊","赟贇","赠贈","赡贍","赢贏","赣贛","车車","轧軋","轨軌","轩軒",
         "轫軔","转轉","轭軛","轮輪","软軟","轰轟","轱軲","轲軻","轳轤","轴軸","轵軹","轶軼","轷軤","轸軫","轹轢","轺輀","轻輕","轼軾","载載","轾輊",
         "轿轎","辀輈","辁輇","辂輅","较較","辄輒","辅輔","辆輛","辇輦","辈輩","辉輝","辊輥","辋輞","辌輬","辍輟","辎輜","辏輳","辐輻","辑輯","辒轀",
         "输輸","辔轡","辕轅","辖轄","辗輾","辘轆","辙轍","辚轔"
@@ -227,10 +220,6 @@ object TraditionalChineseConverter {
     }
 }
 
-/**
- * Custom Canvas-rendered Xiaomi HyperOS Vector Toolbar Icon View (v1.4.0):
- * Pure anti-aliased geometric icons with zero bitmap blur and zero font tofu dependencies!
- */
 class ToolbarIconView(
     context: Context,
     var icon: Icon,
@@ -251,6 +240,7 @@ class ToolbarIconView(
         HIDE_KEYBOARD,
         CLOSE_X,
         TRAD_HAN,
+        NUM_ROW_123,
         SETTINGS_SLIDERS
     }
 
@@ -274,6 +264,11 @@ class ToolbarIconView(
         if (onClickAction != null) {
             setOnClickListener { onClickAction() }
         }
+    }
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate()
     }
 
     private fun dp(v: Float): Float =
@@ -324,7 +319,6 @@ class ToolbarIconView(
                 canvas.drawRoundRect(rect, r, r, strokePaint)
             }
             Icon.CURSOR_EDIT -> {
-                // Classic I-Beam cursor + left/right directional chevrons
                 val topY = cy - dp(7.2f)
                 val botY = cy + dp(7.2f)
                 val capW = dp(3.0f)
@@ -340,7 +334,6 @@ class ToolbarIconView(
                 canvas.drawLine(cx + ax, cy, cx + ax - aw, cy + aw, strokePaint)
             }
             Icon.QUICK_PHRASE -> {
-                // Rounded speech bubble with two clean text lines
                 val bw = dp(8.2f)
                 val bh = dp(6.4f)
                 rect.set(cx - bw, cy - bh - dp(0.8f), cx + bw, cy + bh - dp(0.8f))
@@ -373,7 +366,6 @@ class ToolbarIconView(
                 canvas.drawLine(cx - dp(3.2f), cy + dp(7.6f), cx + dp(3.2f), cy + dp(7.6f), strokePaint)
             }
             Icon.ONE_HANDED -> {
-                // Outer phone/screen frame + docked mini-keyboard block inside
                 val ow = dp(8.0f)
                 val oh = dp(6.8f)
                 rect.set(cx - ow, cy - oh, cx + ow, cy + oh)
@@ -392,7 +384,6 @@ class ToolbarIconView(
                 canvas.drawArc(rect, 15f, 150f, false, strokePaint)
             }
             Icon.HIDE_KEYBOARD -> {
-                // Top horizontal bar + clean downward chevron
                 val dx = dp(5.6f)
                 val dy = dp(3.0f)
                 path.reset()
@@ -416,6 +407,16 @@ class ToolbarIconView(
                 canvas.drawRoundRect(rect, dp(3.5f), dp(3.5f), strokePaint)
                 val fm = textPaint.fontMetrics
                 canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+            }
+            Icon.NUM_ROW_123 -> {
+                textPaint.color = fg
+                textPaint.textSize = dp(10.2f)
+                val rW = dp(9.4f)
+                val rH = dp(6.8f)
+                rect.set(cx - rW, cy - rH, cx + rW, cy + rH)
+                canvas.drawRoundRect(rect, dp(3.4f), dp(3.4f), strokePaint)
+                val fm = textPaint.fontMetrics
+                canvas.drawText("123", cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
             }
             Icon.SETTINGS_SLIDERS -> {
                 val lx = cx - dp(7.2f)
