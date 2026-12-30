@@ -71,6 +71,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         CURSOR_EDIT,
         QUICK_PHRASE,
         NUMBER_SYM,
+        SYMBOL_PANEL,
         EMOJI_SYM,
         CLIPBOARD,
         VOICE
@@ -141,6 +142,8 @@ class CrispTypeInputMethodService : InputMethodService() {
     internal var activeEmojiCategoryIdx: Int = 1
     internal var activeKaomojiCategoryIdx: Int = 1
     internal var activeSymbolCategoryIdx: Int = 0
+    internal var isSymbolPanelLocked: Boolean = false
+    internal var activeCandidateLengthFilter: Int = 0
 
     private var isEditorComposingActive: Boolean = false
     private var activeEditorPreeditLen: Int = 0
@@ -156,6 +159,7 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var showPredictionsActive: Boolean = false
     private var lastCommittedWord: String? = null
     private var lastSpaceCommitUptimeMs: Long = 0L
+    private var lastProgrammaticIcMutationUptimeMs: Long = 0L
     private var lastAutoSmartDotUptimeMs: Long = 0L
     private var lastDismissedSmartDotUptimeMs: Long = 0L
     private var lastAutoSmartCommaUptimeMs: Long = 0L
@@ -279,7 +283,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             ),
             SymbolCategory(
                 title = "学术",
-                columns = 7,
+                columns = 4,
                 items = listOf(
                     "α", "β", "γ", "δ", "ε", "ζ", "η",
                     "θ", "λ", "μ", "ν", "ξ", "π", "ρ",
@@ -287,6 +291,16 @@ class CrispTypeInputMethodService : InputMethodService() {
                     "Θ", "Λ", "Π", "Σ", "Φ", "Ψ", "Ω",
                     "⁰", "¹", "²", "³", "⁴", "ⁿ", "₀",
                     "₁", "₂", "₃", "₄", "ᵢ", "ⱼ", "ₖ"
+                )
+            ),
+            SymbolCategory(
+                title = "特殊",
+                columns = 4,
+                items = listOf(
+                    "※", "§", "¶", "☆", "★", "♡", "♥", "♪",
+                    "♫", "☀", "☁", "☂", "⚡", "✓", "✔", "✕",
+                    "✖", "◆", "◇", "▪", "▫", "⊙", "⊕", "⊗",
+                    "⌘", "⌥", "⇧", "⌫", "⏎", "⇥", "␣", "∞"
                 )
             )
         )
@@ -414,6 +428,8 @@ class CrispTypeInputMethodService : InputMethodService() {
         activeDirectEnToken = null
         dismissedDirectEnToken = null
         isCursorSelectActive = false
+        isSymbolPanelLocked = false
+        activeCandidateLengthFilter = 0
         LocalInputStats.resetTypingBoundary()
 
         val editorPolicy = if (prefs.autoIncognitoAndAppLang) {
@@ -472,6 +488,8 @@ class CrispTypeInputMethodService : InputMethodService() {
         showPredictionsActive = false
         isSpaceHoldDictating = false
         isCursorSelectActive = false
+        isSymbolPanelLocked = false
+        activeCandidateLengthFilter = 0
         lastAutoSmartDotUptimeMs = 0L
         lastDismissedSmartDotUptimeMs = 0L
         if (::candOverrides.isInitialized) candOverrides.dismissPopup()
@@ -479,6 +497,67 @@ class CrispTypeInputMethodService : InputMethodService() {
         resetShiftAndCapsLock()
         LocalInputStats.resetTypingBoundary()
         super.onFinishInputView(finishingInput)
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (isVoiceStreamingComposing) return
+
+        val now = SystemClock.uptimeMillis()
+        val hasActiveEditorSpan = candidatesStart >= 0 && candidatesEnd > candidatesStart
+
+        if (composingBuffer.isNotEmpty() || isEditorComposingActive) {
+            // Case 1: User tapped/moved cursor away from the end of the underlined composing span (e.g. tapped after "paper|")
+            val cursorMovedOutsideSpanEnd = hasActiveEditorSpan &&
+                (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
+            // Case 2: Host app externally committed or cleared the input box (e.g. user tapped Send ↑ or Clear ×)
+            val hostClearedComposingExternally = !hasActiveEditorSpan &&
+                (now - lastProgrammaticIcMutationUptimeMs) > 85L
+
+            if (cursorMovedOutsideSpanEnd || hostClearedComposingExternally) {
+                if (hasActiveEditorSpan) {
+                    // Commit underline in-place WITHOUT moving user's new cursor position!
+                    lastProgrammaticIcMutationUptimeMs = now
+                    runCatching { currentInputConnection?.finishComposingText() }
+                }
+                isEditorComposingActive = false
+                activeEditorPreeditLen = 0
+                composingBuffer.clear()
+                sessionConsumedSyllables.clear()
+                sessionChosenPieces.clear()
+                showPredictionsActive = false
+                activeDirectEnToken = null
+                dismissedDirectEnToken = null
+                lastCommittedWord = null
+                LocalInputStats.resetTypingBoundary()
+                if (panelMode == PanelMode.CANDIDATE_GRID) {
+                    panelMode = PanelMode.ALPHA_26
+                    renderActivePanel()
+                } else {
+                    updateQwertyKeyFacesInPlace()
+                }
+                refreshCandidates(updateEditorComposing = false)
+                return
+            }
+        } else if ((newSelStart != oldSelStart || newSelEnd != oldSelEnd) &&
+            (now - lastProgrammaticIcMutationUptimeMs) > 85L
+        ) {
+            // Non-composing cursor jump: refresh direct-English spell bar & clear stale predictions from old cursor spot
+            if (showPredictionsActive || activeDirectEnToken != null || lastCommittedWord != null) {
+                showPredictionsActive = false
+                lastCommittedWord = null
+                dismissedDirectEnToken = null
+                LocalInputStats.resetTypingBoundary()
+                refreshCandidates(updateEditorComposing = false)
+            }
+        }
     }
 
     override fun onWindowHidden() {
@@ -524,6 +603,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         sessionChosenPieces.clear()
         if (isEditorComposingActive) {
             if (clearEditorComposing) {
+                lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
                 runCatching { currentInputConnection?.commitText("", 1) }
             }
             isEditorComposingActive = false
@@ -1184,14 +1264,22 @@ class CrispTypeInputMethodService : InputMethodService() {
             refreshToolbarActiveStates()
         }
 
-        // When using compact flush-bottom mode (no extra bottom chin), keep 1-tap collapse `⌄` neatly on top-right!
-        if (prefs.resolveBottomChinDp() < 16f) {
-            addVectorBtn(ToolbarIconView.Icon.HIDE_KEYBOARD, false, "收起键盘") {
-                commitFirstCandidateIfComposing()
-                resetShiftAndCapsLock()
-                requestHideSelf(0)
-            }
+        // Rightmost 1-tap keyboard collapse chevron (`⌄`) — always accessible at top-right!
+        val collapseBtn = ToolbarIconView(
+            context = this,
+            icon = ToolbarIconView.Icon.HIDE_KEYBOARD,
+            isActive = false,
+            isDarkTheme = isDarkTheme
+        ) {
+            vibrateTick()
+            commitFirstCandidateIfComposing()
+            resetShiftAndCapsLock()
+            requestHideSelf(0)
+        }.apply {
+            contentDescription = "收起键盘"
+            layoutParams = LinearLayout.LayoutParams(0, dp(38f), 0.78f)
         }
+        bar.addView(collapseBtn)
 
         // Dynamic English Mode Capsule (`英·单字` vs `英·词语`): visible ONLY in English mode!
         val pill = TextView(this).apply {
@@ -1279,6 +1367,9 @@ class CrispTypeInputMethodService : InputMethodService() {
         enterKeyView = null
         letterKeyBindings.clear()
 
+        if (panelMode != PanelMode.SYMBOL_PANEL) {
+            isSymbolPanelLocked = false
+        }
         val child = when (panelMode) {
             PanelMode.ALPHA_26 -> buildHyperOsQwerty26Panel()
             PanelMode.CANDIDATE_GRID -> buildExpandedCandidateGridPanel()
@@ -1286,6 +1377,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             PanelMode.CURSOR_EDIT -> buildCursorEditPanel()
             PanelMode.QUICK_PHRASE -> buildQuickPhrasePanel()
             PanelMode.NUMBER_SYM -> buildNumberSymPanel()
+            PanelMode.SYMBOL_PANEL -> buildSymbolLibraryPanelView()
             PanelMode.EMOJI_SYM -> buildEmojiSymPanel()
             PanelMode.CLIPBOARD -> buildClipboardPanel()
             PanelMode.VOICE -> buildVoiceDictationPanel()
@@ -1327,8 +1419,11 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
 
         commaKeyView?.let { cv ->
+            val wantPrimary = if (isCn) "，" else ","
             val wantPreview = if (isCn) "," else "?"
-            if (cv.swipePreviewSymbol != wantPreview) {
+            if (cv.primaryText != wantPrimary || cv.subText != wantPreview || cv.swipePreviewSymbol != wantPreview) {
+                cv.primaryText = wantPrimary
+                cv.subText = wantPreview
                 cv.swipePreviewSymbol = wantPreview
                 cv.invalidate()
             }
@@ -1337,8 +1432,9 @@ class CrispTypeInputMethodService : InputMethodService() {
         periodKeyView?.let { pv ->
             val wantPrimary = if (isCn) "。" else "."
             val wantPreview = if (isCn) "." else "!"
-            if (pv.primaryText != wantPrimary || pv.swipePreviewSymbol != wantPreview) {
+            if (pv.primaryText != wantPrimary || pv.subText != wantPreview || pv.swipePreviewSymbol != wantPreview) {
                 pv.primaryText = wantPrimary
+                pv.subText = wantPreview
                 pv.swipePreviewSymbol = wantPreview
                 pv.invalidate()
             }
@@ -1413,17 +1509,49 @@ class CrispTypeInputMethodService : InputMethodService() {
             )
         }
 
+        // Row 1 (10.00f): 10 uniform 1.00f letter keys (`Q..P`)
         rows.addView(buildDualLabelAlphaRow(ROW1_KEYS, sideMarginDp = 1f))
+
+        // Row 2 (10.00f): 0.50f edge-absorbing margin + 9 uniform 1.00f letter keys (`A..L`) + 0.50f edge-absorbing margin
         val usesSemiKey = ShuangpinSchema.fromId(prefs.shuangpinSchemaId).usesSemicolonKey
         if (usesSemiKey) {
             val row2WithSemi = buildDualLabelAlphaRow(ROW2_KEYS, sideMarginDp = 1f)
             row2WithSemi.addView(makeShuangpinSemicolonKey(weight = 1f))
             rows.addView(row2WithSemi)
         } else {
-            val row2MarginDp = if (prefs.oneHandedMode != 0) 8.5f else 16f
-            rows.addView(buildDualLabelAlphaRow(ROW2_KEYS, sideMarginDp = row2MarginDp))
+            val edgeWeight = if (prefs.oneHandedMode != 0) 0.36f else 0.50f
+            val row2 = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
+                isMotionEventSplittingEnabled = true
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                setPadding(dp(1f), 0, dp(1f), 0)
+            }
+            // Left outer-edge touch absorber routes outer thumb taps into `A`
+            row2.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, edgeWeight)
+                setOnClickListener {
+                    vibrateTick()
+                    onAlphaKey(if (shiftState != ShiftState.LOWER) "A" else "a")
+                }
+            })
+            for ((upper, sub) in ROW2_KEYS) {
+                row2.addView(makeDualLetterKey(upper, sub, weight = 1f))
+            }
+            // Right outer-edge touch absorber routes outer thumb taps into `L`
+            row2.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, edgeWeight)
+                setOnClickListener {
+                    vibrateTick()
+                    onAlphaKey(if (shiftState != ShiftState.LOWER) "L" else "l")
+                }
+            })
+            rows.addView(row2)
         }
 
+        // Row 3 (10.00f): `[⇧ 1.38f] + [0.12f gap] + [Z..M 7x1.00f] + [0.12f gap] + [⌫ 1.38f]`
+        // Keeps all 26 letters identical in width while isolating Shift & Backspace from accidental Z/M hits!
         val row3 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             clipChildren = false
@@ -1464,16 +1592,22 @@ class CrispTypeInputMethodService : InputMethodService() {
                 updateQwertyKeyFacesInPlace()
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.46f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.38f)
         }
         shiftKeyView = sView
         row3.addView(sView)
+        row3.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.12f)
+        })
 
         for ((upper, sub) in ROW3_KEYS) {
             row3.addView(makeDualLetterKey(upper, sub, weight = 1f))
         }
 
-        val bsKey = makeHyperOsBackspaceKey(weight = 1.46f)
+        row3.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.12f)
+        })
+        val bsKey = makeHyperOsBackspaceKey(weight = 1.38f)
         backspaceKeyView = bsKey
         row3.addView(bsKey)
         rows.addView(row3)
@@ -1487,10 +1621,14 @@ class CrispTypeInputMethodService : InputMethodService() {
             setPadding(dp(1f), 0, dp(1f), 0)
         }
 
-        // Streamlined 6-Key Seam-Aligned Bottom Row (`1.46 + 1.00 + 4.00 + 1.00 + 1.00 + 1.46 = 9.92f` == Row 3!)
-        val numSymKey = HyperOsKeyCapView(
+        val isCnInit = (inputLang == InputLang.BILINGUAL_CN_EN)
+
+        // Row 4 (10.00f): `[符 1.18] [123 1.14] [， 1.26] [空格 2.86] [。 1.20] [中/英 1.06] [↵ 1.30]`
+        // 1-Tap dedicated `符` -> Two-Column Symbol Library; 1-Tap dedicated `123` -> 9-Grid Split Numpad;
+        // +26% wider plump Comma keycap with custom high-legibility vector Comma glyph!
+        val fuKey = HyperOsKeyCapView(
             context = this,
-            primaryText = "?123",
+            primaryText = "符",
             swipePreviewSymbol = "😊",
             fontScale = fScale,
             isFuncKey = true,
@@ -1499,26 +1637,50 @@ class CrispTypeInputMethodService : InputMethodService() {
             onPressFeedback = { vibrateTick() },
             onTap = {
                 commitFirstCandidateIfComposing()
-                panelMode = PanelMode.NUMBER_SYM
+                isSymbolPanelLocked = false
+                panelMode = PanelMode.SYMBOL_PANEL
                 renderActivePanel()
             },
             onSwipeUpOrHold = {
                 vibrateTick(strong = true)
                 commitFirstCandidateIfComposing()
                 symDrawerMode = EmojiAndKaomojiSuite.getLastExpressiveMode(this)
+                if (symDrawerMode == EmojiAndKaomojiSuite.DrawerMode.SYMBOLS) {
+                    symDrawerMode = EmojiAndKaomojiSuite.DrawerMode.EMOJI
+                }
                 panelMode = PanelMode.EMOJI_SYM
                 renderActivePanel()
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.46f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.18f)
         }
-        fKeyView = numSymKey
-        row4.addView(numSymKey)
+        fKeyView = fuKey
+        row4.addView(fuKey)
 
+        row4.addView(
+            HyperOsKeyCapView(
+                context = this,
+                primaryText = "123",
+                fontScale = fScale,
+                isFuncKey = true,
+                isDarkTheme = isDarkTheme,
+                onPressFeedback = { vibrateTick() },
+                onTap = {
+                    commitFirstCandidateIfComposing()
+                    panelMode = PanelMode.NUMBER_SYM
+                    renderActivePanel()
+                }
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.14f)
+            }
+        )
+
+        val commaSub = if (isCnInit) "," else "?"
         val cKey = HyperOsKeyCapView(
             context = this,
-            primaryText = ",",
-            swipePreviewSymbol = if (inputLang == InputLang.BILINGUAL_CN_EN) "," else "?",
+            primaryText = if (isCnInit) "，" else ",",
+            subText = commaSub,
+            swipePreviewSymbol = commaSub,
             fontScale = fScale,
             isFuncKey = false,
             isDarkTheme = isDarkTheme,
@@ -1534,19 +1696,21 @@ class CrispTypeInputMethodService : InputMethodService() {
                 refreshCandidates(updateEditorComposing = false)
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.00f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.26f)
         }
         commaKeyView = cKey
         row4.addView(cKey)
 
-        val space = makeHyperOsSpaceBar(weight = 4.00f)
+        val space = makeHyperOsSpaceBar(weight = 2.86f)
         spaceBarView = space
         row4.addView(space)
 
+        val periodSub = if (isCnInit) "." else "!"
         val pKey = HyperOsKeyCapView(
             context = this,
-            primaryText = if (inputLang == InputLang.BILINGUAL_CN_EN) "。" else ".",
-            swipePreviewSymbol = if (inputLang == InputLang.BILINGUAL_CN_EN) "." else "!",
+            primaryText = if (isCnInit) "。" else ".",
+            subText = periodSub,
+            swipePreviewSymbol = periodSub,
             fontScale = fScale,
             isFuncKey = false,
             isDarkTheme = isDarkTheme,
@@ -1562,7 +1726,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                 refreshCandidates(updateEditorComposing = false)
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.00f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.20f)
         }
         periodKeyView = pKey
         row4.addView(pKey)
@@ -1573,7 +1737,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             fontScale = fScale,
             isFuncKey = true,
             isDarkTheme = isDarkTheme,
-            isBilingualCnMode = (inputLang == InputLang.BILINGUAL_CN_EN),
+            isBilingualCnMode = isCnInit,
             onPressFeedback = { vibrateTick() },
             onTap = {
                 commitRawIfComposing()
@@ -1586,7 +1750,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                 refreshCandidates(updateEditorComposing = false)
             }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.00f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.06f)
         }
         langKeyView = lKey
         row4.addView(lKey)
@@ -1604,7 +1768,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             onPressFeedback = { vibrateTick() },
             onTap = { onEnterPressed() }
         ).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.46f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.30f)
         }
         enterKeyView = eKey
         row4.addView(eKey)
@@ -2294,6 +2458,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                 activeEditorPreeditLen = 0
             }
 
+            activeCandidateLengthFilter = 0
             expandCandBtn?.visibility = View.GONE
             if (panelMode == PanelMode.CANDIDATE_GRID) {
                 panelMode = PanelMode.ALPHA_26
@@ -2478,6 +2643,7 @@ class CrispTypeInputMethodService : InputMethodService() {
 
         if (updateEditorComposing && !isVoiceStreamingComposing) {
             val preedit = formatEditorComposingPreedit(raw)
+            lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
             currentInputConnection?.setComposingText(preedit, 1)
             isEditorComposingActive = true
             activeEditorPreeditLen = preedit.length
@@ -2594,6 +2760,7 @@ class CrispTypeInputMethodService : InputMethodService() {
 
         val ic = currentInputConnection
         if (ic != null) {
+            lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
             // Read preceding committed char BEFORE mutating InputConnection!
             val prefixSpace = resolveLeadingAutoSpace(ic, finalDisplayWord[0])
             val suffixSpace = if (inputLang == InputLang.PURE_EN && remain.isEmpty()) " " else ""
@@ -2669,6 +2836,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         isVoiceStreamingComposing = false
         voiceAutoPrefixSpace = ""
         // Single atomic commitText replaces any active composing span without momentarily emptying the editor!
+        lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
         ic.commitText(prefixSpace + text, 1)
         if (!fromVoice) {
             LocalInputStats.recordTypingCommit(this, text)
@@ -2694,12 +2862,8 @@ class CrispTypeInputMethodService : InputMethodService() {
             if (top != null && top.consumedLen >= composingBuffer.length) {
                 selectCandidate(top)
             } else if (top != null && inputLang == InputLang.BILINGUAL_CN_EN) {
-                val raw = composingBuffer.toString()
                 resetComposingSessionState(clearEditorComposing = false)
                 commitDirectText(maybeTraditional(top.text))
-                if (canLearnInCurrentSession()) {
-                    lexicon.recordSelection(raw, lexicon.segmentSyllables(raw.lowercase()).joinToString("'"), null, top.text)
-                }
                 updateQwertyKeyFacesInPlace()
                 refreshCandidates(updateEditorComposing = false)
             } else {
