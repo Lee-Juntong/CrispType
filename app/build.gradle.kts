@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.leejuntong.crisptype"
         minSdk = 26
         targetSdk = 34
-        versionCode = 240
-        versionName = "2.4.0"
+        versionCode = 250
+        versionName = "2.5.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

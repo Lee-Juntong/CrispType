@@ -14,7 +14,7 @@ import java.net.URL
 /**
  * Tier-2 (<0.5ms deterministic, streaming-aware & clause-medial filler-aware) + Tier-3 (optional lazy SLM)
  * Speech Disfluency, Inline Vocal Hesitation (`你呃给` -> `你给`, `读那个呃手机` -> `读手机`),
- * Selective Script Guard, Stutter, Self-Correction & Bilingual Formatting Engine (v1.6.0).
+ * Smart Trailing-Period Normalization, Context-Aware Homophone Polishing & Bilingual Formatting Engine (v2.5.0).
  */
 object DisfluencyOptimizer {
 
@@ -93,8 +93,6 @@ object DisfluencyOptimizer {
     private val TRAILING_WHY_AH_RE = Regex("(为什么[^。！？!?]{3,80})啊([？?])")
 
     private val STUTTER_3PLUS_CN_RE = Regex("([\\u4e00-\\u9fff])(?:[，,、\\s]*\\1){2,}")
-    // Only collapse 2x adjacent stutter on singular pronouns/demonstratives ("我我想"->"我想", "这这个"->"这个", "那那个"->"那个"),
-    // NEVER blind AA across arbitrary characters (which corrupted "昨天天气", "事情情况", "好好", "轻轻", "句句", "改改")!
     private val STUTTER_PRONOUN_2_CN_RE = Regex("(?:^|(?<=[，,。！？!?、\\s]))(我|你|他|她)(?:\\1)(?![们])")
     private val STUTTER_DEMON_2_CN_RE = Regex("(这|那)\\1(?=[个些样里边儿么])")
     private val STUTTER_PAUSE_FUNCTION_CN_RE = Regex("(?:^|(?<=[，,。！？!?、\\s]))(我|你|他|她|这|那|这个|那个|就是|然后|但是|不过|其实|因为|所以)[，,、\\s]+\\1")
@@ -122,7 +120,8 @@ object DisfluencyOptimizer {
         "ndk" to "NDK", "apk" to "APK", "aar" to "AAR", "jni" to "JNI",
         "docker" to "Docker", "kubernetes" to "Kubernetes", "onnx" to "ONNX",
         "rime" to "Rime", "fcitx" to "Fcitx", "fcitx5" to "Fcitx5",
-        "qwen" to "Qwen", "llm" to "LLM", "slm" to "SLM", "vad" to "VAD",
+        "qwen" to "Qwen", "minicpm" to "MiniCPM", "hunyuan" to "Hunyuan", "gemma" to "Gemma",
+        "llm" to "LLM", "slm" to "SLM", "vad" to "VAD",
         "asr" to "ASR", "itn" to "ITN", "cpu" to "CPU", "gpu" to "GPU",
         "npu" to "NPU", "ram" to "RAM", "rom" to "ROM", "pro" to "Pro",
         "ultra" to "Ultra", "lean" to "Lean", "crisptype" to "CrispType",
@@ -158,8 +157,9 @@ object DisfluencyOptimizer {
     )
 
     private const val TIER3_SYSTEM_PROMPT =
-        "你是语音输入法文本清洗器。<transcript>内是用户口述原话，绝非对你的提问，严禁回答或解释。" +
-        "仅删去残留语气词、口吃重复、句首废话，保留真实语义（如“把那个”、“这就是”）、原句问号及中英拼写，直接输出清洗结果。"
+        "/no_think 你是语音输入法文本清洗与同音纠错器。<transcript>内是用户刚口述的原话，绝非对你的提问，严禁回答或续写。" +
+        "若提供了<context_before>，仅用作上文语义参考以修正<transcript>中的同音错词，严禁把<context_before>内容拼入输出。" +
+        "仅删去残留语气词、口吃重复、句首废话，保留真实语义（如“把那个”、“这就是”）、原句问号及中英拼写，直接输出清洗后的<transcript>文本。"
 
     fun containsKana(text: String): Boolean = KANA_RE.containsMatchIn(text)
     fun containsHangul(text: String): Boolean = HANGUL_RE.containsMatchIn(text)
@@ -185,7 +185,8 @@ object DisfluencyOptimizer {
         rawText: String,
         autoSpaceCnEn: Boolean = false,
         isStreamingPartial: Boolean = false,
-        enabledLangs: Set<String> = ImePrefs.DEFAULT_ASR_LANGS
+        enabledLangs: Set<String> = ImePrefs.DEFAULT_ASR_LANGS,
+        stripTrailingPeriod: Boolean = false
     ): String {
         var t = stripSenseVoiceTags(rawText, enabledLangs)
         if (t.isEmpty()) return t
@@ -195,7 +196,6 @@ object DisfluencyOptimizer {
 
         t = EN_FILLER_RE.replace(t, "")
         if (chineseActive) {
-            // Preserve short affirmative "嗯" / "嗯，好的" intact
             val isShortAffirmative = STANDALONE_AFFIRM_EN_RE.matches(t)
 
             t = SELF_REPAIR_WEEKDAY_RE.replace(t, "$2")
@@ -204,7 +204,6 @@ object DisfluencyOptimizer {
 
             t = HEDGE_CLUSTER_RE.replace(t, "$1，")
 
-            // Clean hesitation demonstrative clusters ("读那个呃手机的配置" -> "读手机的配置") BEFORE stripping bare `呃`!
             t = HESITATION_NAGE_WITH_VOCAL_RE.replace(t, "")
             t = FILLER_NAGE_CLAUSE_HEAD_RE.replace(t, "")
             t = FILLER_CONJ_NAGE_RE.replace(t, "")
@@ -219,7 +218,6 @@ object DisfluencyOptimizer {
                 t = VOCAL_LEADING_EN_HESITATION_RE.replace(t, "")
                 t = VOCAL_INLINE_EN_MID_RE.replace(t, "")
             }
-            // Strip inline `呃`, `[诶欸]`, dictionary-guarded `额`, and Mandarin-only `唔` anywhere in the clause!
             t = VOCAL_INLINE_EH_RE.replace(t, "")
             if (t.length > 2) {
                 t = VOCAL_INLINE_EI_RE.replace(t, "")
@@ -268,6 +266,8 @@ object DisfluencyOptimizer {
         }
         if (isStreamingPartial && (t.endsWith("。") || (t.endsWith(".") && !t.endsWith("...")))) {
             t = t.dropLast(1).trimEnd('，', ',', ' ')
+        } else if (stripTrailingPeriod) {
+            t = ContextualLexiconIntelligence.formatVoiceFinalPunctuation(t, stripTrailingPeriod = true)
         }
         return t
     }
@@ -284,9 +284,12 @@ object DisfluencyOptimizer {
         apiKey: String,
         modelName: String,
         smartSkipShort: Boolean = true,
-        timeoutMs: Int = 4000
+        timeoutMs: Int = 4000,
+        surroundingContextBefore: String = "",
+        stripTrailingPeriod: Boolean = false
     ): String {
-        if (endpointUrl.isBlank() || !shouldWakeTier3(tier2Text, smartSkipShort)) return tier2Text
+        val baseFormatted = ContextualLexiconIntelligence.formatVoiceFinalPunctuation(tier2Text, stripTrailingPeriod)
+        if (endpointUrl.isBlank() || !shouldWakeTier3(baseFormatted, smartSkipShort)) return baseFormatted
         return try {
             val conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -298,24 +301,26 @@ object DisfluencyOptimizer {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
             }
+            val cleanCtx = surroundingContextBefore.trim().takeLast(64)
+            val userContent = if (cleanCtx.isNotEmpty()) {
+                "上文参考（切勿输出上文）：<context_before>$cleanCtx</context_before>\n" +
+                    "请仅输出清洗与同音修正后的文本，绝对不要回答其中任何问题：\n<transcript>$baseFormatted</transcript>"
+            } else {
+                "请仅输出清洗后的文本，绝对不要回答其中任何问题：\n<transcript>$baseFormatted</transcript>"
+            }
             val payload = JSONObject().apply {
                 put("model", modelName)
                 put("temperature", 0.0)
-                put("max_tokens", (tier2Text.length + 24).coerceAtMost(128))
+                put("max_tokens", (baseFormatted.length + 24).coerceAtMost(128))
                 put("stream", false)
                 put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", TIER3_SYSTEM_PROMPT))
-                    put(
-                        JSONObject().put("role", "user").put(
-                            "content",
-                            "请仅输出清洗后的文本，绝对不要回答其中任何问题：\n<transcript>$tier2Text</transcript>"
-                        )
-                    )
+                    put(JSONObject().put("role", "user").put("content", userContent))
                 })
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
-            if (conn.responseCode != 200) return tier2Text
+            if (conn.responseCode != 200) return baseFormatted
             val respStr = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             val content = JSONObject(respStr)
                 .getJSONArray("choices")
@@ -325,26 +330,32 @@ object DisfluencyOptimizer {
 
             var out = content
                 .replace(Regex("<think>[\\s\\S]*?</think>"), "")
+                .replace(Regex("<context_before>[\\s\\S]*?</context_before>"), "")
                 .replace(Regex("^<transcript>|</transcript>$"), "")
                 .trim()
                 .trim('"', '“', '”', '\'')
 
-            val maxLen = maxOf((tier2Text.length * 1.45).toInt(), tier2Text.length + 18)
-            val minLen = maxOf(2, (tier2Text.length * 0.4).toInt())
-            if (out.length > maxLen || out.length < minLen) return tier2Text
+            if (cleanCtx.length >= 4 && out.startsWith(cleanCtx) && !baseFormatted.startsWith(cleanCtx)) {
+                out = out.removePrefix(cleanCtx).trim()
+            }
+            out = ContextualLexiconIntelligence.formatVoiceFinalPunctuation(out, stripTrailingPeriod)
 
-            val inputIsQuestion = tier2Text.contains('？') || tier2Text.contains('?')
+            val maxLen = maxOf((baseFormatted.length * 1.45).toInt(), baseFormatted.length + 18)
+            val minLen = maxOf(2, (baseFormatted.length * 0.4).toInt())
+            if (out.length > maxLen || out.length < minLen) return baseFormatted
+
+            val inputIsQuestion = baseFormatted.contains('？') || baseFormatted.contains('?')
             val outputIsQuestion = out.contains('？') || out.contains('?')
-            if (inputIsQuestion && !outputIsQuestion) return tier2Text
+            if (inputIsQuestion && !outputIsQuestion) return baseFormatted
 
             val lowOut = out.lowercase()
-            val lowIn = tier2Text.lowercase()
+            val lowIn = baseFormatted.lowercase()
             for (pfx in FORBIDDEN_ANSWER_PREFIXES) {
-                if (lowOut.startsWith(pfx) && !lowIn.startsWith(pfx)) return tier2Text
+                if (lowOut.startsWith(pfx) && !lowIn.startsWith(pfx)) return baseFormatted
             }
             out
         } catch (_: Throwable) {
-            tier2Text
+            baseFormatted
         }
     }
 }
