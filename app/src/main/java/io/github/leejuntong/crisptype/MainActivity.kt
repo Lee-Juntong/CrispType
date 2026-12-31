@@ -46,15 +46,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * CrispType (轻言) v1.7.0 — Universal Android 8.0–16 Adaptive Minimalist Settings App.
- *
- * v1.6.0 New Features:
- * 1. English Dual-Mode (`单字直出 (默认)` vs `词语联想`): never forces dictionary words!
- * 2. Live Device Hardware Profiler Banner (`detectHardwareProfile()`): reads phone model, SoC chip,
- *    RAM & free storage and gives device-specific voice model recommendations + `★ 本机推荐` tags.
- * 3. Zero-Server Direct Cloud Speech API Card (4 1-tap presets: 阿里云百炼 / 硅基流动 / Groq / OpenAI 自定义
- *    + 1-tap connectivity self-test + automatic offline fallback).
- * 4. Full 7-Tier Offline ASR Model Matrix (`79 MB` -> `1.46 GB FireRedASR2-AED` -> `2.24 GB Qwen3-ASR 1.7B`).
+ * CrispType (轻言) v2.5.0 — Universal Android 8.0–16 Adaptive Minimalist Settings App.
  */
 class MainActivity : Activity() {
 
@@ -495,7 +487,7 @@ class MainActivity : Activity() {
         statusCard.addView(statusInner)
         root.addView(statusCard)
 
-        // Quick Section Jump Strip (1-tap smooth scroll across long settings page)
+        // Quick Section Jump Strip
         val jumpRefs = HashMap<String, View>()
         val jumpRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -570,7 +562,6 @@ class MainActivity : Activity() {
         root.addView(secKbHeader)
         val kbCard = makeGroupCard()
 
-        // NEW: English Single-Letter Direct Mode (Default) vs Word Suggestion Mode
         val enModeBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(14f), dp(18f), dp(15f))
@@ -594,7 +585,6 @@ class MainActivity : Activity() {
         kbCard.addView(enModeBlock)
         kbCard.addView(makeInsetDivider())
 
-        // Shuangpin / Quanpin Schema Selector Row (6 options: 全拼 + 5 Mainstream Shuangpin Schemas)
         val spRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -646,7 +636,6 @@ class MainActivity : Activity() {
         kbCard.addView(spRow)
         kbCard.addView(makeInsetDivider())
 
-        // 5-Tier Keyboard Height Scale Selector (90% .. 115%)
         val heightBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(14f), dp(18f), dp(15f))
@@ -691,7 +680,6 @@ class MainActivity : Activity() {
         ) { prefs.dynamicMacrosEnabled = it })
         kbCard.addView(makeInsetDivider())
 
-        // Full-Screen Bottom Chin Height Segmented Control
         val chinBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(14f), dp(18f), dp(15f))
@@ -715,7 +703,6 @@ class MainActivity : Activity() {
         kbCard.addView(chinBlock)
         kbCard.addView(makeInsetDivider())
 
-        // 3-Tier Font & Keyboard Size Segmented Control
         val sizeBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(14f), dp(18f), dp(15f))
@@ -761,8 +748,15 @@ class MainActivity : Activity() {
         kbCard.addView(makeInsetDivider())
 
         kbCard.addView(makeSwitchItem(
-            title = "上下文联想预测",
-            subtitle = "结合前文语境优化整句候选并提供后续词联想",
+            title = "端侧上下文语义选词",
+            subtitle = "纯本地读取光标前后上下文，智能识别跨词搭配、前文复现词汇与专业/日常同音词（密码与无痕框自动跳过）",
+            initial = prefs.contextualEditorPrediction
+        ) { prefs.contextualEditorPrediction = it })
+        kbCard.addView(makeInsetDivider())
+
+        kbCard.addView(makeSwitchItem(
+            title = "后续词联想预测",
+            subtitle = "上屏后结合前文语境在候选栏给出高概率后续词建议",
             initial = prefs.nextWordPrediction
         ) { prefs.nextWordPrediction = it })
         kbCard.addView(makeInsetDivider())
@@ -854,7 +848,6 @@ class MainActivity : Activity() {
         root.addView(hdr_sec_voice)
         val voiceCard = makeGroupCard()
 
-        // NEW: Live Device Hardware Profiler Banner
         val hwBanner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedShape(cAccentSoft, 16f, strokeColor = cAccent, strokeWidthDp = 1.0f)
@@ -910,7 +903,13 @@ class MainActivity : Activity() {
         ) { prefs.disfluencyCleanEnabled = it })
         voiceCard.addView(makeInsetDivider())
 
-        // NEW: Zero-Server Direct Cloud Speech API Collapsible Card
+        voiceCard.addView(makeSwitchItem(
+            title = "语音末尾免句号",
+            subtitle = "中文语音输入默认去除句末生硬的陈述句号「。」，保留句中逗号与句末问号、感叹号",
+            initial = prefs.voiceSmartStripTrailingPeriod
+        ) { prefs.voiceSmartStripTrailingPeriod = it })
+        voiceCard.addView(makeInsetDivider())
+
         val cloudHeaderRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1235,13 +1234,13 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         slmTitleCol.addView(TextView(this).apply {
-            text = "本地文本润色接口（高级）"
+            text = "端侧小模型语义润色与同音消歧（2026 升级）"
             setTextColor(cTextPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         slmTitleCol.addView(TextView(this).apply {
-            text = "可选接入本地 OpenAI 兼容接口对语音长句做书面化整理"
+            text = "推荐 MiniCPM5-1B / Qwen3.5-2B / Hunyuan-1.8B，结合上文语境做同音纠错与长句润色"
             setTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(2f), 0, 0)
@@ -1286,7 +1285,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
-        val lexAnchor = learningSummaryTv; learningSummaryTv = TextView(this).also { jumpRefs["sec_lex"] = it }.apply {
+        learningSummaryTv = TextView(this).also { jumpRefs["sec_lex"] = it }.apply {
             setTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(3f), 0, 0)
@@ -1295,6 +1294,7 @@ class MainActivity : Activity() {
         memRow.addView(memCol)
         memRow.addView(makeSmallCapsuleButton("清空记忆", filled = false) {
             val msg = BilingualLexiconEngine.clearUserLearning(applicationContext)
+            ContextualLexiconIntelligence.clearSessionMemory()
             refreshStatuses()
             Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
         })
@@ -1357,7 +1357,6 @@ class MainActivity : Activity() {
         lexCard.addView(lexRow)
         lexCard.addView(makeInsetDivider())
 
-        // Fast Online Hotword Sync Row
         val hotSyncRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1410,7 +1409,6 @@ class MainActivity : Activity() {
         })
         lexCard.addView(makeInsetDivider())
 
-        // Custom Hotwords & Local .dict.yaml Import Block
         val customHotBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
@@ -1663,10 +1661,8 @@ class MainActivity : Activity() {
             prefs.cloudAsrEndpoint = urlInput.text.toString()
             prefs.cloudAsrModel = modelInput.text.toString()
             prefs.cloudAsrApiKey = keyInput.text.toString()
-            // STRICT PRIVACY RULE: Never auto-enable Cloud ASR when saving params! Only the explicit switch enables it.
             refreshStatuses()
-            val tip = "云端接口配置已保存"
-            Toast.makeText(this, tip, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "云端接口配置已保存", Toast.LENGTH_SHORT).show()
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8f)
         })
@@ -1724,8 +1720,8 @@ class MainActivity : Activity() {
         }
         box.addView(makeInsetDivider(noHorizontalPad = true))
         box.addView(makeSwitchItem(
-            title = "启用端侧小模型润色",
-            subtitle = "定稿时按需唤醒本地大模型（干净短句自动免唤醒）",
+            title = "启用端侧小模型语音润色",
+            subtitle = "定稿时按需唤醒本地小模型结合上文修正同音词与口癖（干净短句自动免唤醒，默认关闭冗余思考链）",
             initial = prefs.tier3SlmEnabled,
             noOuterPad = true
         ) {
@@ -1733,9 +1729,18 @@ class MainActivity : Activity() {
             refreshStatuses()
         })
 
+        box.addView(makeSwitchItem(
+            title = "端侧小模型异步选词消歧（实验）",
+            subtitle = "拼音打字遇到多义同音词时，后台非阻塞调用本地小模型结合上下文置顶最优词",
+            initial = prefs.slmContextRerankEnabled,
+            noOuterPad = true
+        ) {
+            prefs.slmContextRerankEnabled = it
+        })
+
         val nameInput = EditText(this).apply {
             setText(prefs.tier3ModelName)
-            hint = "模型名称 (qwen3.5-0.8b)"
+            hint = "模型名称 (minicpm5-1b)"
             setTextColor(cTextPrimary)
             setHintTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -1744,19 +1749,33 @@ class MainActivity : Activity() {
         }
         modelNameInput = nameInput
 
-        val slmPresets = listOf("qwen3.5-0.8b" to "Qwen3.5-0.8B", "qwen3-0.6b" to "Qwen3-0.6B", "minicpm5-1b" to "MiniCPM5-1B")
-        val curSlmIdx = slmPresets.indexOfFirst { it.first == prefs.tier3ModelName }.let { if (it < 0) 0 else it }
-        box.addView(makeSegmentedControl(slmPresets.map { it.second }, curSlmIdx) { idx ->
-            val id = slmPresets[idx].first
-            prefs.tier3ModelName = id
-            nameInput.setText(id)
+        val presets2026 = ContextualLexiconIntelligence.SLM_PRESETS_2026
+        val shortLabels = listOf("MiniCPM5-1B", "Qwen3.5-2B", "Hunyuan-1.8B", "Gemma-4-E2B", "Qwen3.5-0.8B")
+        val curSlmIdx = presets2026.indexOfFirst { it.modelId.equals(prefs.tier3ModelName, ignoreCase = true) }
+            .let { if (it < 0) 0 else it }
+
+        val presetHintTv = TextView(this).apply {
+            val initP = presets2026[curSlmIdx]
+            text = "${initP.displayTitle} · 内存 ${initP.ramBudget}\n适用：${initP.bestFor}"
+            setTextColor(cTextSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.6f)
+            setPadding(0, dp(2f), 0, dp(8f))
+        }
+
+        box.addView(makeSegmentedControl(shortLabels, curSlmIdx) { idx ->
+            val p = presets2026[idx]
+            prefs.tier3ModelName = p.modelId
+            nameInput.setText(p.modelId)
+            presetHintTv.text = "${p.displayTitle} · 内存 ${p.ramBudget}\n适用：${p.bestFor}"
+            refreshStatuses()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6f); bottomMargin = dp(10f) }
+            ).apply { topMargin = dp(6f); bottomMargin = dp(6f) }
         })
 
+        box.addView(presetHintTv)
         box.addView(nameInput)
 
         val endpointInput = EditText(this).apply {
@@ -1779,15 +1798,16 @@ class MainActivity : Activity() {
             prefs.tier3ModelName = nameInput.text.toString()
             prefs.tier3EndpointUrl = endpointInput.text.toString()
             refreshStatuses()
-            Toast.makeText(this, "已保存润色模型配置", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已保存端侧小模型配置", Toast.LENGTH_SHORT).show()
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8f)
         })
         actRow.addView(makePillButton("复制休眠启动命令", primary = false, weight = 1f) {
-            val cmd = "llama-server -m Qwen3.5-0.8B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -t 4 -c 1024 --sleep-idle-seconds 180"
+            val baseCmd = ContextualLexiconIntelligence.buildLlamaServerHintCommand(nameInput.text.toString())
+            val cmd = "$baseCmd --sleep-idle-seconds 180"
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(ClipData.newPlainText("llama_cmd", cmd))
-            Toast.makeText(this, "已复制 llama-server 自动休眠启动命令", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已复制 ${nameInput.text} 的 llama-server 启动命令", Toast.LENGTH_SHORT).show()
         })
         box.addView(actRow)
         return box
@@ -2086,7 +2106,6 @@ class MainActivity : Activity() {
         gridRow2.addView(dTile)
         inner.addView(gridRow2)
 
-        // Bilingual Language Share Bar
         val langTitleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2120,7 +2139,6 @@ class MainActivity : Activity() {
 
         inner.addView(makeInsetDivider(noHorizontalPad = true))
 
-        // Transparent Data Flow Ledger
         inner.addView(TextView(this).apply {
             text = "数据去向实时清单"
             setTextColor(cTextPrimary)
@@ -2152,7 +2170,7 @@ class MainActivity : Activity() {
             return valTv
         }
 
-        makeFlowRow("打字与词频", "100% 留存本机沙箱，0 字节联网外发")
+        makeFlowRow("打字与上下文", "100% 留存本机沙箱，密码与无痕框自动跳过上下文")
         statsFlowVoiceValTv = makeFlowRow("语音音频流", "100% 本机离线推理，无任何音频外发")
         statsFlowPolishValTv = makeFlowRow("润色与词库", "本机规则净音；词表与模型仅从公开源单向下载")
 
@@ -2343,8 +2361,8 @@ class MainActivity : Activity() {
             val tab = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+                setPadding(dp(5f), dp(8f), dp(5f), dp(8f))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
                     applySelection(idx)
@@ -2387,5 +2405,5 @@ class MainActivity : Activity() {
         runCatching {
             @Suppress("DEPRECATION")
             packageManager.getPackageInfo(packageName, 0).versionName?.takeIf { it.isNotBlank() }
-        }.getOrNull() ?: "2.4.0"
+        }.getOrNull() ?: "2.5.0"
 }
