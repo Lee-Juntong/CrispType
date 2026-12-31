@@ -423,7 +423,7 @@ class MainActivity : Activity() {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
         titleRow.addView(TextView(this).apply {
-            text = "v2.0.0"
+            text = "v${resolveInstalledVersionName()}"
             setTextColor(cAccent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1761,7 +1761,7 @@ class MainActivity : Activity() {
 
         val endpointInput = EditText(this).apply {
             setText(prefs.tier3EndpointUrl)
-            hint = "接口地址 (http://127.0.0.1:8080/v1/chat/completions)"
+            hint = "填写本地 OpenAI 兼容接口地址"
             setTextColor(cTextPrimary)
             setHintTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -1887,7 +1887,7 @@ class MainActivity : Activity() {
                 enabled && isCurrent -> {
                     statusDotView?.background = roundedShape(cSuccess, 100f)
                     imeHeadlineTv?.text = "轻言 CrispType 已就绪"
-                    imeSubtitleTv?.text = "当前默认输入法 · 版本 2.0.0（端侧优先 · 零遥测）"
+                    imeSubtitleTv?.text = "当前默认输入法 · 版本 ${resolveInstalledVersionName()}（端侧优先 · 零遥测）"
                     imeSubtitleTv?.setPadding(dp(18f), dp(3f), 0, dp(2f))
                     setupBtnRowView?.visibility = View.GONE
                 }
@@ -2382,4 +2382,10 @@ class MainActivity : Activity() {
             setPadding(dp(13f), dp(6.5f), dp(13f), dp(6.5f))
             setOnClickListener { onClick() }
         }
+
+    private fun resolveInstalledVersionName(): String =
+        runCatching {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionName?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: "2.4.0"
 }
