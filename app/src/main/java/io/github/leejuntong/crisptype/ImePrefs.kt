@@ -11,7 +11,7 @@ import android.os.StatFs
 import java.io.File
 
 /**
- * Cross-device adaptive configuration & live hardware profiler for CrispType (轻言) v1.6.0.
+ * Cross-device adaptive configuration & live hardware profiler for CrispType (轻言) v2.5.0.
  */
 class ImePrefs(private val context: Context) {
     private val prefs: SharedPreferences =
@@ -191,7 +191,6 @@ class ImePrefs(private val context: Context) {
 
         fun classifySocCompute(rawSoc: String, hasDotProd: Boolean, hasI8mm: Boolean, cores: Int): CpuComputeClass {
             val u = rawSoc.uppercase().trim()
-            // 1. Entry ARMv8.0 chips without INT8 dot-product across Qualcomm, MediaTek, Kirin, Exynos & Unisoc
             if (!hasDotProd ||
                 u.contains("SM6225") || u.contains("SDM680") || u.contains("BENGAL") ||
                 u.contains("SM6115") || u.contains("SM6125") || u.contains("SDM66") || u.contains("SDM450") ||
@@ -202,7 +201,6 @@ class ImePrefs(private val context: Context) {
             ) {
                 return CpuComputeClass.ENTRY_LEGACY
             }
-            // 2. Top Flagships across Snapdragon 8 Gen 3 / 8 Elite, Dimensity 9300/9400, Exynos 2400+, Google Tensor G4
             if (u.contains("SM8750") || u.contains("SM8650") ||
                 u.contains("MT6991") || u.contains("MT6989") ||
                 u.contains("S5E9945") || u.contains("EXYNOS2400") || u.contains("S5E9955") ||
@@ -210,7 +208,6 @@ class ImePrefs(private val context: Context) {
             ) {
                 return CpuComputeClass.TOP_FLAGSHIP
             }
-            // 3. Sub-Flagships across Snapdragon 8/7+, Dimensity 8200–9200, Google Tensor G1–G3, Exynos 2100/2200, Kirin 9000/9010/9020/990
             if (u.contains("SM8635") || u.contains("SM8550") || u.contains("SM8475") || u.contains("SM8450") ||
                 u.contains("SM8350") || u.contains("SM8250") || u.contains("SM7675") || u.contains("SM7475") ||
                 u.contains("MT6985") || u.contains("MT6983") || u.contains("MT6897") || u.contains("MT6896") || u.contains("MT6895") ||
@@ -221,7 +218,6 @@ class ImePrefs(private val context: Context) {
             ) {
                 return CpuComputeClass.SUB_FLAGSHIP
             }
-            // 4. Mainstream Mid-Range with ARMv8.2 dotprod (Snapdragon 6/7-mid, Dimensity 6000/7000, Exynos 1280/1380/1480, Kirin 810/820/8000, Unisoc T760/T820)
             if (u.contains("SM6375") || u.contains("SM6450") || u.contains("SM4") ||
                 u.contains("SM7325") || u.contains("SM7435") || u.contains("SM7550") ||
                 u.contains("MT683") || u.contains("MT685") || u.contains("MT687") || u.contains("MT688") || u.contains("MT6789") ||
@@ -413,11 +409,6 @@ class ImePrefs(private val context: Context) {
         return buildProfileForSpecs(devName, socName, ram, freeGb, cores, cpuClass)
     }
 
-    /**
-     * English Input Dual Mode:
-     * - `false` (DEFAULT) = 单字直出模式 (Direct letter-by-letter input, ZERO dictionary forcing or composing underline!)
-     * - `true` = 词语联想模式 (Word completion & typo suggestions, with typed raw string still protected at #1!)
-     */
     var englishWordMode: Boolean
         get() = prefs.getBoolean("english_word_mode", false)
         set(v) = prefs.edit().putBoolean("english_word_mode", v).apply()
@@ -458,12 +449,6 @@ class ImePrefs(private val context: Context) {
         else -> 48f
     }
 
-    /**
-     * Full-screen gesture bottom margin tier (v2 defaults to 0 = native flush-bottom 62px total height!):
-     * 0 = 紧凑贴底比例 (默认, 0dp 附加底栏, 仅保留同色系统手势条约 62px)
-     * 1 = 适中抬高 (14dp)
-     * 2 = 加高护指 (26dp)
-     */
     var bottomChinTier: Int
         get() = prefs.getInt("bottom_chin_tier_v2", 0).coerceIn(0, 2)
         set(v) = prefs.edit().putInt("bottom_chin_tier_v2", v.coerceIn(0, 2)).apply()
@@ -506,6 +491,31 @@ class ImePrefs(private val context: Context) {
     var nextWordPrediction: Boolean
         get() = prefs.getBoolean("next_word_prediction", true)
         set(v) = prefs.edit().putBoolean("next_word_prediction", v).apply()
+
+    /**
+     * v2.5.0 On-Device Surrounding Editor Context Prediction (`beforeCursor` + `afterCursor`):
+     * Reads up to 120 chars before and 36 chars after cursor purely on-device (skipped in password/incognito)
+     * to power bidirectional collocation glue, in-context recurrence cache, and 6-domain homophone disambiguation.
+     */
+    var contextualEditorPrediction: Boolean
+        get() = prefs.getBoolean("contextual_editor_prediction_v25", true)
+        set(v) = prefs.edit().putBoolean("contextual_editor_prediction_v25", v).apply()
+
+    /**
+     * v2.5.0 Smart Chinese Voice Trailing-Period Removal:
+     * Strips unnatural trailing declarative period ('。' / single '.' after CJK) on finalized voice input,
+     * while preserving internal clause punctuation and trailing '?' / '!'.
+     */
+    var voiceSmartStripTrailingPeriod: Boolean
+        get() = prefs.getBoolean("voice_smart_strip_trailing_period_v25", true)
+        set(v) = prefs.edit().putBoolean("voice_smart_strip_trailing_period_v25", v).apply()
+
+    /**
+     * Optional non-blocking async local SLM candidate reranking when a local OpenAI-compatible SLM server is active.
+     */
+    var slmContextRerankEnabled: Boolean
+        get() = prefs.getBoolean("slm_context_rerank_v25", false)
+        set(v) = prefs.edit().putBoolean("slm_context_rerank_v25", v).apply()
 
     var traditionalChinese: Boolean
         get() = prefs.getBoolean("traditional_chinese", false)
@@ -584,7 +594,6 @@ class ImePrefs(private val context: Context) {
     var asrModelTier: String
         get() {
             val hw = detectHardwareProfile()
-            // One-time v1.6.1 upgrade migration: automatically switch >=7.5GB phones off legacy 229M onto hardware-recommended large model!
             if (!prefs.getBoolean("migrated_v162_soc_aware", false)) {
                 val curSaved = prefs.getString("asr_model_tier", null)
                 val isHighSoc = hw.cpuComputeClass == CpuComputeClass.TOP_FLAGSHIP ||
@@ -608,7 +617,6 @@ class ImePrefs(private val context: Context) {
             .putBoolean("migrated_v162_soc_aware", true)
             .apply()
 
-    // Zero-Server Direct Cloud Speech API Configuration
     var cloudAsrEnabled: Boolean
         get() = prefs.getBoolean("cloud_asr_enabled", false)
         set(v) = prefs.edit().putBoolean("cloud_asr_enabled", v).apply()
@@ -719,7 +727,7 @@ class ImePrefs(private val context: Context) {
         set(v) = prefs.edit().putBoolean("tier3_smart_skip_short", v).apply()
 
     var tier3EndpointUrl: String
-        get() = prefs.getString("tier3_endpoint_url", "http://127.0.0.1:8080/v1/chat/completions") ?: ""
+        get() = prefs.getString("tier3_endpoint_url", ContextualLexiconIntelligence.defaultLoopbackChatEndpoint()) ?: ""
         set(v) = prefs.edit().putString("tier3_endpoint_url", v.trim()).apply()
 
     var tier3ApiKey: String
@@ -727,6 +735,6 @@ class ImePrefs(private val context: Context) {
         set(v) = prefs.edit().putString("tier3_api_key", v.trim()).apply()
 
     var tier3ModelName: String
-        get() = prefs.getString("tier3_model_name", "qwen3.5-0.8b") ?: "qwen3.5-0.8b"
+        get() = prefs.getString("tier3_model_name", "minicpm5-1b") ?: "minicpm5-1b"
         set(v) = prefs.edit().putString("tier3_model_name", v.trim()).apply()
 }
