@@ -77,9 +77,9 @@ internal fun CrispTypeInputMethodService.buildQuickToolboxPanelView(): View {
     val tradActive = prefs.traditionalChinese
     val numRowActive = prefs.showNumberRow
     val oneHandSub = when (prefs.oneHandedMode) {
-        1 -> "当前：靠左单手"
-        2 -> "当前：靠右单手"
-        else -> "双手标准宽度"
+        1 -> "靠左 · 快滑恢复"
+        2 -> "靠右 · 快滑恢复"
+        else -> "快滑单手·慢滑光标"
     }
 
     val row1Items = listOf(

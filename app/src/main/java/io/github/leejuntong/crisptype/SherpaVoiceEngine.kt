@@ -71,10 +71,12 @@ class SherpaVoiceEngine(private val context: Context) {
     }
 
     private val worker = Executors.newSingleThreadExecutor()
+    private val cloudPartialWorker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isRecording = AtomicBoolean(false)
     private val isDecoding = AtomicBoolean(false)
     private val isPartialRunning = AtomicBoolean(false)
+    private val isCloudPartialRunning = AtomicBoolean(false)
     private val isPrewarming = AtomicBoolean(false)
 
     @Volatile
@@ -197,6 +199,7 @@ class SherpaVoiceEngine(private val context: Context) {
 
     fun canStartDictation(prefs: ImePrefs): Boolean {
         if (areModelsReady(prefs.asrModelTier)) return true
+        if (findBestAvailableLocalTier(prefs.asrModelTier) != null) return true
         if (prefs.cloudAsrEnabled && prefs.cloudAsrApiKey.isNotBlank() && prefs.cloudAsrEndpoint.isNotBlank()) return true
         return false
     }
@@ -204,10 +207,10 @@ class SherpaVoiceEngine(private val context: Context) {
     fun prewarmAsync(prefs: ImePrefs) {
         if (isRecording.get() || isDecoding.get()) return
         val requestedTier = prefs.asrModelTier
-        val effectiveTier = when {
-            areModelsReady(requestedTier) -> requestedTier
-            prefs.cloudAsrEnabled && prefs.cloudAsrApiKey.isNotBlank() -> findBestAvailableLocalTier(requestedTier) ?: return
-            else -> return
+        val effectiveTier = if (areModelsReady(requestedTier)) {
+            requestedTier
+        } else {
+            findBestAvailableLocalTier(requestedTier) ?: return
         }
         val targetPrimary = if (isSenseVoiceTier(effectiveTier)) resolvePrimarySenseVoiceLang(prefs.asrEnabledLangs) else "multi"
         if (recognizer != null && loadedTierId == effectiveTier && loadedPrimaryLang == targetPrimary) {
@@ -328,10 +331,8 @@ class SherpaVoiceEngine(private val context: Context) {
         val requestedTier = prefs.asrModelTier
         val tier = if (areModelsReady(requestedTier)) {
             requestedTier
-        } else if (prefs.cloudAsrEnabled && prefs.cloudAsrApiKey.isNotBlank()) {
-            findBestAvailableLocalTier(requestedTier) ?: return false
         } else {
-            return false
+            findBestAvailableLocalTier(requestedTier) ?: return false
         }
         val enabled = prefs.asrEnabledLangs
         val targetPrimaryLang = if (isSenseVoiceTier(tier)) resolvePrimarySenseVoiceLang(enabled) else "multi"
@@ -585,10 +586,10 @@ class SherpaVoiceEngine(private val context: Context) {
         }
 
         val rms = sqrt(sumSq / raw.size).toFloat()
-        val refPeak = if (secondFramePeak >= 0.008f) secondFramePeak else maxPeak
-        if (refPeak < 0.004f || rms < 0.0011f) return raw
+        val refPeak = if (secondFramePeak >= 0.005f) secondFramePeak else maxPeak
+        if (refPeak < 0.0016f || rms < 0.00050f) return raw
 
-        val gain = (0.72f / refPeak).coerceIn(1.0f, 7.5f)
+        val gain = (0.72f / refPeak).coerceIn(1.0f, 10.5f)
         val out = FloatArray(raw.size)
         for (i in raw.indices) {
             val v = (raw[i] - dc) * gain
@@ -607,7 +608,8 @@ class SherpaVoiceEngine(private val context: Context) {
         mainHandler.removeCallbacks(idleUnloadRunnable)
 
         val cloudReady = prefs.cloudAsrEnabled && prefs.cloudAsrApiKey.isNotBlank() && prefs.cloudAsrEndpoint.isNotBlank()
-        val offlineReady = areModelsReady(prefs.asrModelTier)
+        val localAvailTier = findBestAvailableLocalTier(prefs.asrModelTier)
+        val offlineReady = localAvailTier != null
         if (!offlineReady && !cloudReady) {
             listener.onError("当前所选离线模型尚未下载，请前往轻言设置下载模型")
             return
@@ -643,10 +645,13 @@ class SherpaVoiceEngine(private val context: Context) {
             return
         }
 
-        val tier = prefs.asrModelTier
-        val targetPrimary = if (isSenseVoiceTier(tier)) resolvePrimarySenseVoiceLang(prefs.asrEnabledLangs) else "multi"
-        if (recognizer == null || loadedTierId != tier || loadedPrimaryLang != targetPrimary) {
-            worker.execute { ensureInitialized(prefs) }
+        val tier = localAvailTier ?: prefs.asrModelTier
+        val usePureCloudStreaming = cloudReady && !offlineReady
+        if (offlineReady) {
+            val targetPrimary = if (isSenseVoiceTier(tier)) resolvePrimarySenseVoiceLang(prefs.asrEnabledLangs) else "multi"
+            if (recognizer == null || loadedTierId != tier || loadedPrimaryLang != targetPrimary) {
+                worker.execute { ensureInitialized(prefs) }
+            }
         }
 
         synchronized(recordedSamples) {
@@ -657,15 +662,17 @@ class SherpaVoiceEngine(private val context: Context) {
         previewCheckpointText = ""
         lastEmittedPartial = ""
         isPartialRunning.set(false)
+        isCloudPartialRunning.set(false)
         audioRecord = rec
         isRecording.set(true)
 
         val isLegacyEntryCpu = prefs.detectHardwareProfile().cpuComputeClass == ImePrefs.Companion.CpuComputeClass.ENTRY_LEGACY
         val partialIntervalMs = when {
-            tier == "qwen3_asr_1_7b" -> 780L
-            tier == "firered_asr2_aed_1460m" || tier == "qwen3_asr_937m" -> if (isLegacyEntryCpu) 900L else 440L
-            isLegacyEntryCpu -> 560L
-            else -> 260L
+            usePureCloudStreaming -> 860L
+            tier == "qwen3_asr_1_7b" -> 540L
+            tier == "firered_asr2_aed_1460m" || tier == "qwen3_asr_937m" -> if (isLegacyEntryCpu) 820L else 330L
+            isLegacyEntryCpu -> 460L
+            else -> 200L
         }
 
         Thread({
@@ -709,7 +716,8 @@ class SherpaVoiceEngine(private val context: Context) {
                             curTotal = totalCapturedSamples
                         }
                         val rms = sqrt(sumSq / n).toFloat()
-                        if (rms >= 0.0045f || chunkPeak >= 0.012f) {
+                        // VOICE_RECOGNITION bypasses OS AGC (-15dB..-24dB raw PCM): match normalizeSpeechAudio's real speech floor!
+                        if (rms >= 0.00070f || chunkPeak >= 0.0024f) {
                             activeSpeechChunksSinceLastPartial++
                             trailingQuietChunks = 0
                         } else {
@@ -722,23 +730,30 @@ class SherpaVoiceEngine(private val context: Context) {
 
                         val canStream = prefs.streamingVoiceEnabled
                         val isFirstTrigger = (lastPartialTimeMs == 0L)
-                        val minSampleDelta = if (isFirstTrigger) 3520 else 3200
+                        val minFirstSamples = if (usePureCloudStreaming) 6400 else 2880
+                        val minSampleDelta = if (usePureCloudStreaming) 6400 else if (isFirstTrigger) 2880 else 2400
                         val timeReady = isFirstTrigger || (now - lastPartialTimeMs) >= partialIntervalMs
 
-                        // Only launch a new partial when real speech arrived since last partial AND user hasn't already
-                        // been silent for >220ms (7 chunks = thumb-lift silence), keeping worker free for instant release!
                         if (canStream &&
-                            curTotal >= 3520 &&
+                            curTotal >= minFirstSamples &&
                             (curTotal - lastPartialSampleCount) >= minSampleDelta &&
-                            activeSpeechChunksSinceLastPartial >= 2 &&
-                            trailingQuietChunks <= 6 &&
-                            timeReady &&
-                            isPartialRunning.compareAndSet(false, true)
+                            activeSpeechChunksSinceLastPartial >= 1 &&
+                            trailingQuietChunks <= 34 &&
+                            timeReady
                         ) {
-                            lastPartialTimeMs = now
-                            lastPartialSampleCount = curTotal
-                            activeSpeechChunksSinceLastPartial = 0
-                            scheduleStreamingPartialDecode(prefs, listener)
+                            if (usePureCloudStreaming) {
+                                if (isCloudPartialRunning.compareAndSet(false, true)) {
+                                    lastPartialTimeMs = now
+                                    lastPartialSampleCount = curTotal
+                                    activeSpeechChunksSinceLastPartial = 0
+                                    scheduleCloudStreamingPartialDecode(prefs, listener)
+                                }
+                            } else if (isPartialRunning.compareAndSet(false, true)) {
+                                lastPartialTimeMs = now
+                                lastPartialSampleCount = curTotal
+                                activeSpeechChunksSinceLastPartial = 0
+                                scheduleStreamingPartialDecode(prefs, listener)
+                            }
                         }
                     }
                 }
@@ -750,8 +765,11 @@ class SherpaVoiceEngine(private val context: Context) {
         }, "CrispType-AudioCapture").start()
     }
 
+    private fun isAutoregressiveHeavyTier(tier: String): Boolean =
+        tier == "qwen3_asr_1_7b" || tier == "qwen3_asr_937m" || tier == "firered_asr2_aed_1460m"
+
     /**
-     * Visual-only live streaming preview while holding spacebar.
+     * Visual-only live streaming preview while holding spacebar or in hands-free voice panel.
      * NEVER modifies `recordedSamples` and NEVER constrains `stopAndTranscribe`'s full-sentence final decode!
      */
     private fun scheduleStreamingPartialDecode(prefs: ImePrefs, listener: Listener) {
@@ -767,13 +785,15 @@ class SherpaVoiceEngine(private val context: Context) {
 
                 var startIdx = previewCheckpointSample
                 val windowSamples = snapshotSamplesFrom(startIdx) ?: return@execute
-                if (windowSamples.size < 3200 || maxAbsAmplitude(windowSamples) < 0.005f) return@execute
+                if (windowSamples.size < 2560 || maxAbsAmplitude(windowSamples) < 0.0016f) return@execute
 
                 var activeTail = windowSamples
-                // Only roll visual preview checkpoint on very long continuous dictations (> 8.5s) at a deep pause
-                if (windowSamples.size > (16000 * 85) / 10) {
-                    val splitOffset = findDeepPauseSplit(windowSamples)
-                    if (splitOffset > 16000 * 3) {
+                val heavyAr = isAutoregressiveHeavyTier(effectiveTier)
+                val rollThresholdSamples = if (heavyAr) 16000 * 4 else (16000 * 68) / 10
+                val minPrefixSamples = if (heavyAr) (16000 * 16) / 10 else (16000 * 25) / 10
+                if (windowSamples.size > rollThresholdSamples) {
+                    val splitOffset = findDeepPauseSplit(windowSamples, heavyAr)
+                    if (splitOffset > minPrefixSamples) {
                         if (!isRecording.get()) return@execute
                         val prefixAudio = windowSamples.copyOfRange(0, splitOffset)
                         val prefixRaw = decodePaddedWindow(prefs, effectiveTier, streamRec, prefixAudio)
@@ -826,6 +846,52 @@ class SherpaVoiceEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Non-blocking live cloud streaming preview on a separate thread when Cloud ASR is active without a local model,
+     * keeping `worker` 100% free for instant post-release finalization!
+     */
+    private fun scheduleCloudStreamingPartialDecode(prefs: ImePrefs, listener: Listener) {
+        cloudPartialWorker.execute {
+            try {
+                if (!isRecording.get()) return@execute
+                val startIdx = previewCheckpointSample
+                val windowSamples = snapshotSamplesFrom(startIdx) ?: return@execute
+                if (windowSamples.size < 5600 || maxAbsAmplitude(windowSamples) < 0.0016f) return@execute
+
+                val normAudio = normalizeSpeechAudio(windowSamples)
+                val enabledLangs = prefs.asrEnabledLangs
+                val cloudRes = CloudAsrClient.transcribeDirect(
+                    samples16k = normAudio,
+                    endpointUrl = prefs.cloudAsrEndpoint,
+                    apiKey = prefs.cloudAsrApiKey,
+                    modelName = prefs.cloudAsrModel,
+                    enabledLangs = enabledLangs,
+                    timeoutMs = 2800
+                )
+                if (!cloudRes.ok || cloudRes.text.isBlank() || !isRecording.get()) return@execute
+
+                val tailClean = if (prefs.disfluencyCleanEnabled) {
+                    DisfluencyOptimizer.cleanTier2(
+                        cloudRes.text,
+                        autoSpaceCnEn = prefs.autoSpaceCnEn,
+                        isStreamingPartial = true,
+                        enabledLangs = enabledLangs
+                    )
+                } else {
+                    cloudRes.text.trim()
+                }
+                val combined = joinWithSmartSpace(previewCheckpointText, tailClean, prefs.autoSpaceCnEn)
+                if (combined.isNotEmpty() && combined != lastEmittedPartial && isRecording.get()) {
+                    lastEmittedPartial = combined
+                    listener.onPartialResult(combined, cloudRes.text)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                isCloudPartialRunning.set(false)
+            }
+        }
+    }
+
     private fun snapshotSamplesFrom(startSample: Int): FloatArray? {
         synchronized(recordedSamples) {
             val total = totalCapturedSamples
@@ -851,10 +917,11 @@ class SherpaVoiceEngine(private val context: Context) {
         }
     }
 
-    private fun findDeepPauseSplit(samples: FloatArray): Int {
-        val frame = 2400 // 150ms deep pause
-        val minIdx = min(samples.size / 2, 16000 * 4)
-        val maxIdx = samples.size - 16000 * 2
+    private fun findDeepPauseSplit(samples: FloatArray, fastRoll: Boolean = false): Int {
+        val frame = if (fastRoll) 1920 else 2400 // 120ms / 150ms pause
+        val minIdx = if (fastRoll) min(samples.size / 2, (16000 * 16) / 10) else min(samples.size / 2, 16000 * 3)
+        val tailReserve = if (fastRoll) (16000 * 11) / 10 else (16000 * 16) / 10
+        val maxIdx = samples.size - tailReserve
         if (maxIdx <= minIdx + frame) return -1
 
         var bestIdx = -1
@@ -873,7 +940,8 @@ class SherpaVoiceEngine(private val context: Context) {
             }
             pos += frame / 2
         }
-        return if (bestRms < 0.010f) bestIdx else -1
+        val floor = if (fastRoll) 0.016f else 0.012f
+        return if (bestRms < floor) bestIdx else -1
     }
 
     private fun maxAbsAmplitude(samples: FloatArray): Float {
@@ -971,7 +1039,7 @@ class SherpaVoiceEngine(private val context: Context) {
                     totalCapturedSamples = 0
                 }
 
-                if (maxAbsAmplitude(allSamples) < 0.004f) {
+                if (maxAbsAmplitude(allSamples) < 0.0016f) {
                     listener.onResult("", "", System.currentTimeMillis() - t0)
                     return@execute
                 }
