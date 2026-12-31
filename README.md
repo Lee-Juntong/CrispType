@@ -13,8 +13,8 @@
 [![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%2F%20No%20Relay-10B981?style=flat-square)](#数据去向架构)
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1%20(MIT%20%2B%20No%20Capture)-F59E0B?style=flat-square)](LICENSE)
 
-**简体中文**：[设计初衷](#为什么做轻言) · [数据去向架构](#数据去向架构) · [v2.3 核心特性](#核心特性) · [7 档离线语音](#7-档端侧离线语音矩阵) · [下载与构建](#下载与安装) · [许可证](#许可证)  
-**English**: [Why CrispType](#why-crisptype) · [Data-Flow Architecture](#data-flow-architecture) · [v2.3 Key Features](#key-features) · [7-Tier Offline ASR](#7-tier-on-device-asr-matrix) · [Install & Build](#installation--reproducible-build) · [License](#license)
+**简体中文**：[设计初衷](#为什么做轻言) · [数据去向架构](#数据去向架构) · [v2.4 核心特性](#核心特性) · [7 档离线语音](#7-档端侧离线语音矩阵) · [下载与构建](#下载与安装) · [许可证](#许可证)  
+**English**: [Why CrispType](#why-crisptype) · [Data-Flow Architecture](#data-flow-architecture) · [v2.4 Key Features](#key-features) · [7-Tier Offline ASR](#7-tier-on-device-asr-matrix) · [Install & Build](#installation--reproducible-build) · [License](#license)
 
 </div>
 
@@ -107,11 +107,11 @@ flowchart LR
 
 ## 下载与安装
 
-1. 前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) 下载最新的 `CrispType-android-arm64-v2.3.0.apk`（支持 Android 8.0 – Android 16 的 `arm64-v8a` 设备）。
+1. 前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) 下载最新的 `CrispType-android-arm64-v2.4.0.apk`（支持 Android 8.0 – Android 16 的 `arm64-v8a` 设备）。
 2. 安装后打开桌面 **「轻言 CrispType」** 应用，按向导依次点击 **「1. 启用输入法」** 与 **「2. 切换为轻言」**。
 3. 如需离线语音输入，在设置页「语音输入与模型管理」中点选任意带 **`推荐`** 标记的模型即可一键下载至本机。
 
-> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`）。从旧版直接覆盖安装即可无缝升级至 `v2.3.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
+> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`）。从旧版直接覆盖安装即可无缝升级至 `v2.4.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
 
 ## 从源码构建
 
@@ -235,11 +235,11 @@ CrispType inspects ARM CPU ISA extensions (`asimddp` / `i8mm`), core count, and 
 
 ## Installation & Reproducible Build
 
-1. Download **`CrispType-android-arm64-v2.3.0.apk`** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) (`arm64-v8a`, Android 8.0 – Android 16).
+1. Download **`CrispType-android-arm64-v2.4.0.apk`** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) (`arm64-v8a`, Android 8.0 – Android 16).
 2. Open **CrispType (轻言)** and follow the two-step setup wizard (**Enable IME** → **Select CrispType**).
 3. *(Optional)* Download any **`Recommended`** offline voice model in Settings for 100% offline streaming dictation.
 
-> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`). Installing `v2.3.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
+> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`). Installing `v2.4.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
 
 ```bash
 # Materialize adaptive icons & compile off-heap mmap binary dictionary

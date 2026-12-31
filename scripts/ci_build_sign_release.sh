@@ -52,16 +52,26 @@ curl -L --retry 3 -sS -o /tmp/deps/sherpa-static.aar \
   https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
 unzip -q /tmp/deps/sherpa-static.aar classes.jar -d /tmp/deps/static_jar
 
+python3 - "$REPO_ROOT/app/src/main/AndroidManifest.xml" "/tmp/build/AndroidManifest.xml" "$VERSION_CODE" "$VERSION_NAME" << 'MANIFESTPY'
+import pathlib, re, sys
+src, dst, vc, vn = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+txt = pathlib.Path(src).read_text(encoding="utf-8")
+txt = re.sub(r'android:versionCode="[^"]*"', f'android:versionCode="{vc}"', txt)
+txt = re.sub(r'android:versionName="[^"]*"', f'android:versionName="{vn}"', txt)
+pathlib.Path(dst).write_text(txt, encoding="utf-8")
+MANIFESTPY
+
 aapt2 compile --dir "$REPO_ROOT/app/src/main/res" -o /tmp/build/res.zip
 aapt2 link \
   -o /tmp/build/base.apk \
   -I "$ANDROID_JAR" \
-  --manifest "$REPO_ROOT/app/src/main/AndroidManifest.xml" \
+  --manifest /tmp/build/AndroidManifest.xml \
   --java /tmp/build/gen \
   -A "$REPO_ROOT/app/src/main/assets" \
   -0 .bin \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
+  --replace-version \
   --version-code "$VERSION_CODE" \
   --version-name "$VERSION_NAME" \
   /tmp/build/res.zip
@@ -145,6 +155,13 @@ CERT_SHA256=$(printf '%s\n' "$CERT_INFO" | awk '/Signer #1 certificate SHA-256 d
 EXPECTED_CERT="a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae"
 if [ "$CERT_SHA256" != "$EXPECTED_CERT" ]; then
   echo "ERROR: Certificate SHA-256 mismatch! Got $CERT_SHA256, expected $EXPECTED_CERT"
+  exit 1
+fi
+
+BADGING_HEADER=$(aapt2 dump badging "$FINAL_APK" | head -n 1)
+echo "APK badging header: $BADGING_HEADER"
+if [[ "$BADGING_HEADER" != *"versionCode='${VERSION_CODE}'"* ]] || [[ "$BADGING_HEADER" != *"versionName='${VERSION_NAME}'"* ]]; then
+  echo "ERROR: APK binary manifest version mismatch! Expected versionCode=${VERSION_CODE} versionName=${VERSION_NAME}, got: $BADGING_HEADER"
   exit 1
 fi
 
