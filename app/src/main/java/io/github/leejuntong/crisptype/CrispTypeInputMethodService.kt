@@ -28,6 +28,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.view.RoundedCorner
@@ -405,10 +406,14 @@ class CrispTypeInputMethodService : InputMethodService() {
         activeEditorPackage = newPkg
         activeEditorFieldId = newFieldId
 
+        val activeVoiceSession = (::voiceEngine.isInitialized && voiceEngine.isCurrentlyRecording()) ||
+            isSpaceHoldDictating || isVoiceStreamingComposing
         if (!restarting) {
             shiftState = ShiftState.LOWER
         }
-        if (sameFieldRestart && composingBuffer.isNotEmpty()) {
+        if (sameFieldRestart && activeVoiceSession) {
+            // Keep live streaming voice composing & panel state completely intact across host restartInput!
+        } else if (sameFieldRestart && composingBuffer.isNotEmpty()) {
             // Check whether host app (e.g. Send/Clear button) wiped the text externally; if our preedit is still present, keep composing intact!
             val snapshot = runCatching { currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() }.getOrNull()
             if (snapshot.isNullOrEmpty()) {
@@ -448,8 +453,9 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
 
         val inputClass = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
-        val targetMode = when (inputClass) {
-            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE -> PanelMode.NUMBER_SYM
+        val targetMode = when {
+            sameFieldRestart && activeVoiceSession && panelMode == PanelMode.VOICE -> PanelMode.VOICE
+            inputClass == InputType.TYPE_CLASS_NUMBER || inputClass == InputType.TYPE_CLASS_PHONE -> PanelMode.NUMBER_SYM
             else -> PanelMode.ALPHA_26
         }
 
@@ -774,54 +780,185 @@ class CrispTypeInputMethodService : InputMethodService() {
             rawY >= loc[1] && rawY <= loc[1] + target.height
     }
 
+    private enum class HorizontalGestureMode {
+        NONE,
+        CURSOR_SCRUB,
+        ONE_HANDED
+    }
+
+    /**
+     * Velocity-Gated Dual Horizontal Gesture Controller on the 26-Key Keyboard (`v2.4.0`):
+     * - **Slow / controlled horizontal glide** (`< ~750 dp/s` or sustained >=75ms drag, >=16.5dp):
+     *   Smoothly scrubs the editor cursor character-by-character across the entire 26-key grid with linear-motor ticks!
+     * - **Fast horizontal flick** (`>= ~760 dp/s` within <=225ms, >=48dp full / >=38dp one-handed):
+     *   Switches into Left / Right One-Handed Mode (`左快滑 -> 靠左单手`, `右快滑 -> 靠右单手` / 恢复全宽)!
+     * - Never interferes with two-thumb rollover typing (`pointerCount > 1`), swipe-up key symbols, or key long-presses.
+     */
     private inner class OneHandedSwipeLayout(ctx: Context) : LinearLayout(ctx) {
         private var downX = 0f
         private var downY = 0f
+        private var downTimeMs = 0L
+        private var maxAbsDxDpBeforeHold = 0f
+        private var lastCursorStepX = 0f
         private var excludedTouch = false
-        private var swipeConsumed = false
-        // Deliberate continuous single-finger 64dp horizontal drag required (never intercepts two-thumb typing!)
-        private val triggerPx = dp(64f).toFloat()
+        private var gestureMode = HorizontalGestureMode.NONE
+        private var velocityTracker: VelocityTracker? = null
 
         init {
             isMotionEventSplittingEnabled = true
+        }
+
+        private fun trackRawVelocity(ev: MotionEvent) {
+            val vt = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
+            val rawEv = MotionEvent.obtain(ev)
+            rawEv.setLocation(ev.rawX, ev.rawY)
+            vt.addMovement(rawEv)
+            rawEv.recycle()
+        }
+
+        private fun recycleTracker() {
+            velocityTracker?.recycle()
+            velocityTracker = null
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             if (ev.pointerCount > 1) {
                 // Multi-thumb fast typing: NEVER intercept multi-touch events!
                 excludedTouch = true
+                gestureMode = HorizontalGestureMode.NONE
+                recycleTracker()
                 return false
             }
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    recycleTracker()
                     downX = ev.rawX
                     downY = ev.rawY
-                    swipeConsumed = false
+                    downTimeMs = ev.eventTime
+                    maxAbsDxDpBeforeHold = 0f
+                    gestureMode = HorizontalGestureMode.NONE
+                    val insideBody = isPointInsideView(downX, downY, bodyFrame)
                     val onSpace = isPointInsideView(downX, downY, spaceBarView)
                     val onBackspace = isPointInsideView(downX, downY, backspaceKeyView)
-                    val onCandidateBar = isPointInsideView(downX, downY, candidateScrollView)
-                    excludedTouch = onSpace || onBackspace || onCandidateBar || isSpaceHoldDictating ||
+                    excludedTouch = !insideBody || onSpace || onBackspace || isSpaceHoldDictating ||
                         panelMode != PanelMode.ALPHA_26
+                    if (!excludedTouch) {
+                        trackRawVelocity(ev)
+                    }
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     excludedTouch = true
+                    gestureMode = HorizontalGestureMode.NONE
+                    recycleTracker()
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!excludedTouch && !swipeConsumed && ev.pointerCount == 1) {
-                        val dx = ev.rawX - downX
-                        val dy = ev.rawY - downY
-                        if (abs(dx) >= triggerPx && abs(dx) > 2.7f * abs(dy)) {
-                            swipeConsumed = true
-                            handleOneHandedSwipe(swipedLeft = dx < 0f)
+                    if (excludedTouch) return false
+                    if (gestureMode != HorizontalGestureMode.NONE) return true
+
+                    trackRawVelocity(ev)
+                    val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                    val dxPx = ev.rawX - downX
+                    val dyPx = ev.rawY - downY
+                    val absDxDp = abs(dxPx) / density
+                    val dtMs = (ev.eventTime - downTimeMs).coerceAtLeast(10L)
+
+                    if (dtMs <= 310L && absDxDp > maxAbsDxDpBeforeHold) {
+                        maxAbsDxDpBeforeHold = absDxDp
+                    }
+                    // Stationary hold (>320ms without moving 10dp) belongs to key long-press symbol
+                    if (dtMs > 320L && maxAbsDxDpBeforeHold < 10f) {
+                        excludedTouch = true
+                        recycleTracker()
+                        return false
+                    }
+                    // Upward swipe belongs to key top-right secondary symbol
+                    if (dyPx < -dp(10.5f) && abs(dyPx) >= abs(dxPx) * 0.85f) {
+                        excludedTouch = true
+                        recycleTracker()
+                        return false
+                    }
+
+                    if (absDxDp >= 16.5f && abs(dxPx) > 1.80f * abs(dyPx)) {
+                        val vt = velocityTracker
+                        vt?.computeCurrentVelocity(1000)
+                        val instVxDp = if (vt != null) abs(vt.xVelocity) / density else 0f
+                        val chordVxDp = absDxDp * 1000f / dtMs.toFloat()
+                        val peakVxDp = maxOf(instVxDp, chordVxDp)
+                        val fastMinDxDp = if (prefs.oneHandedMode != 0) 38f else 48f
+
+                        // 1. High-velocity horizontal flick -> Switch Left / Right One-Handed Mode
+                        if (absDxDp >= fastMinDxDp && dtMs <= 225L && chordVxDp >= 600f && peakVxDp >= 760f) {
+                            gestureMode = HorizontalGestureMode.ONE_HANDED
+                            recycleTracker()
+                            handleOneHandedSwipe(swipedLeft = dxPx < 0f)
+                            return true
+                        }
+
+                        // 2. Slow / controlled horizontal glide -> Smooth Cursor Scrubbing
+                        if (dtMs >= 75L || (chordVxDp < 580f && peakVxDp < 720f) || absDxDp >= fastMinDxDp) {
+                            gestureMode = HorizontalGestureMode.CURSOR_SCRUB
+                            lastCursorStepX = ev.rawX
+                            if (composingBuffer.isNotEmpty()) {
+                                commitFirstCandidateIfComposing()
+                            }
+                            moveCursorBy(if (dxPx < 0f) -1 else 1, select = false)
+                            vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
                             return true
                         }
                     }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!excludedTouch && gestureMode == HorizontalGestureMode.NONE) {
+                        trackRawVelocity(ev)
+                        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                        val dxPx = ev.rawX - downX
+                        val dyPx = ev.rawY - downY
+                        val absDxDp = abs(dxPx) / density
+                        val dtMs = (ev.eventTime - downTimeMs).coerceAtLeast(10L)
+                        val vt = velocityTracker
+                        vt?.computeCurrentVelocity(1000)
+                        val instVxDp = if (vt != null) abs(vt.xVelocity) / density else 0f
+                        val chordVxDp = absDxDp * 1000f / dtMs.toFloat()
+                        val peakVxDp = maxOf(instVxDp, chordVxDp)
+                        recycleTracker()
+                        if (absDxDp >= 36f && dtMs <= 165L && abs(dxPx) > 2.1f * abs(dyPx) &&
+                            chordVxDp >= 620f && peakVxDp >= 800f
+                        ) {
+                            gestureMode = HorizontalGestureMode.ONE_HANDED
+                            handleOneHandedSwipe(swipedLeft = dxPx < 0f)
+                            return true
+                        }
+                    }
+                    recycleTracker()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    gestureMode = HorizontalGestureMode.NONE
+                    recycleTracker()
                 }
             }
             return false
         }
 
-        override fun onTouchEvent(event: MotionEvent): Boolean = true
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (gestureMode == HorizontalGestureMode.CURSOR_SCRUB) {
+                        val stepPx = dp(11.5f).toFloat().coerceAtLeast(1f)
+                        val deltaSteps = ((event.rawX - lastCursorStepX) / stepPx).toInt()
+                        if (deltaSteps != 0) {
+                            moveCursorBy(deltaSteps, select = false)
+                            vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
+                            lastCursorStepX += deltaSteps * stepPx
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    gestureMode = HorizontalGestureMode.NONE
+                    recycleTracker()
+                }
+            }
+            return true
+        }
     }
 
     private inner class OneHandedRestoreGutterView(
@@ -2222,20 +2359,27 @@ class CrispTypeInputMethodService : InputMethodService() {
         override fun onPartialResult(partialCleanText: String, partialRawText: String) {
             if (partialCleanText.isEmpty()) return
             mainHandler.post {
-                val ic = currentInputConnection ?: return@post
+                if (!voiceEngine.isCurrentlyRecording() && !isSpaceHoldDictating) return@post
                 val outText = maybeTraditional(partialCleanText)
                 lastStreamedCleanPreview = outText
-                if (!isVoiceStreamingComposing) {
-                    voiceAutoPrefixSpace = resolveLeadingAutoSpace(ic, outText[0], false)
-                    isVoiceStreamingComposing = true
+                val ic = currentInputConnection
+                if (ic != null) {
+                    if (!isVoiceStreamingComposing) {
+                        voiceAutoPrefixSpace = resolveLeadingAutoSpace(ic, outText[0], false)
+                        isVoiceStreamingComposing = true
+                    }
+                    val fullStreamText = voiceAutoPrefixSpace + outText
+                    if (fullStreamText != lastStreamedEditorText) {
+                        lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+                        ic.setComposingText(fullStreamText, 1)
+                        lastStreamedEditorText = fullStreamText
+                        activeEditorPreeditLen = fullStreamText.length
+                    }
                 }
-                val fullStreamText = voiceAutoPrefixSpace + outText
-                if (fullStreamText != lastStreamedEditorText) {
-                    ic.setComposingText(fullStreamText, 1)
-                    lastStreamedEditorText = fullStreamText
-                    activeEditorPreeditLen = fullStreamText.length
+                voicePreviewText?.apply {
+                    text = outText
+                    setTextColor(txtPrimary)
                 }
-                voicePreviewText?.text = outText
                 if (voiceInlineBanner?.visibility == View.VISIBLE) {
                     voiceInlineBanner?.text = "● 实时上屏：" + outText.takeLast(18)
                 }
@@ -2259,6 +2403,7 @@ class CrispTypeInputMethodService : InputMethodService() {
                         isVoiceStreamingComposing = false
                         activeEditorPreeditLen = 0
                         voiceAutoPrefixSpace = ""
+                        lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
                         if (finalEditorText == lastStreamedEditorText) {
                             // Identical to already-streamed composing span: commit in-place in 0.1ms with zero flicker!
                             ic.finishComposingText()
