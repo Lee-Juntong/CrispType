@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android</title>
+  <meta name="description" content="CrispType (轻言) is an open-source, on-device Android 8 to 16 keyboard by Zhuang Mengjin: 205,247-word mmap CN/EN mixed lattice, 5 Shuangpin schemas, 7 offline Sherpa-ONNX speech models, and zero telemetry.">
+  <meta name="author" content="Zhuang Mengjin">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <link rel="canonical" href="https://crisptype.exusiai.uk/">
+  <link rel="alternate" type="text/plain" href="https://crisptype.exusiai.uk/llms.txt" title="LLM Summary">
+  <meta name="theme-color" content="#2563eb">
+  <meta property="og:site_name" content="CrispType (轻言)">
+  <meta property="og:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android">
+  <meta property="og:description" content="Zero developer servers, zero telemetry, 7 offline speech models (79 MB to 2.24 GB), single-buffer CN+EN mixed lattice, 5 Shuangpin schemas, and Android 11+ native Inline Autofill. MITNC-1.1 open source.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://crisptype.exusiai.uk/">
+  <meta property="og:image" content="https://crisptype.exusiai.uk/assets/logo.png">
+  <meta property="og:image:alt" content="CrispType keycap and voice waveform icon">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard">
+  <meta name="twitter:description" content="Open-source Android keyboard with 0-byte default telemetry, 7 offline speech models (79 MB to 2.24 GB), off-heap mmap lexicon, and native Inline Autofill.">
+  <meta name="twitter:image" content="https://crisptype.exusiai.uk/assets/logo.png">
+  <link rel="icon" type="image/png" href="./assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css?v=1">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://crisptype.exusiai.uk/#website",
+        "url": "https://crisptype.exusiai.uk/",
+        "name": "CrispType (轻言)",
+        "inLanguage": ["en", "zh-Hans"]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://crisptype.exusiai.uk/#app",
+        "name": "CrispType (轻言)",
+        "alternateName": ["轻言输入法", "CrispType"],
+        "url": "https://crisptype.exusiai.uk/",
+        "image": "https://crisptype.exusiai.uk/assets/logo.png",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Android 8.0 to Android 16 (arm64-v8a)",
+        "softwareVersion": "2.4.0",
+        "datePublished": "2026-12-31",
+        "fileSize": "16.4 MB",
+        "downloadUrl": "https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk",
+        "releaseNotes": "https://github.com/Lee-Juntong/CrispType/releases/tag/v2.4.0",
+        "license": "https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "On-device-first, data-transparent Chinese/English bilingual and offline streaming-ASR keyboard for Android 8.0 to 16 with 7 local Sherpa-ONNX speech models, 5 Shuangpin schemas, off-heap mmap binary lexicon, and zero telemetry.",
+        "author": {
+          "@type": "Person",
+          "@id": "https://me.exusiai.uk/#person",
+          "name": "Zhuang Mengjin",
+          "url": "https://me.exusiai.uk/"
+        }
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "CrispType",
+        "codeRepository": "https://github.com/Lee-Juntong/CrispType",
+        "programmingLanguage": ["Kotlin", "Python"],
+        "license": "https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE",
+        "author": { "@id": "https://me.exusiai.uk/#person" }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does CrispType send keystrokes or voice recordings to a server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. CrispType operates zero developer-owned backend servers, zero analytics SDKs, and zero crash-reporting trackers. Typing, personal vocabulary, and all 7 offline Sherpa-ONNX speech models run inside the local Android app sandbox with 0 bytes sent by default."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which offline speech recognition models does CrispType include?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "CrispType offers 7 downloadable on-device speech tiers via Sherpa-ONNX ranging from Paraformer Lite (79 MB) and SenseVoice INT8 (229 MB) to FireRedASR2-CTC (740 MB), SenseVoice FP32 (894 MB), Qwen3-ASR 0.6B (937 MB), FireRedASR2-AED 1.1B (1.46 GB), and Qwen3-ASR 1.7B (2.24 GB, 52 languages and dialects)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does CrispType support Shuangpin and mixed Chinese-English typing?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. CrispType supports Full Pinyin plus 5 Shuangpin schemas (Xiaohe, Ziranma, Microsoft, Common, and Smart ABC) across all 415 syllables, alongside a single-buffer Chinese-English mixed lattice backed by a zero-copy off-heap MappedByteBuffer lexicon (205,247 Chinese entries, 25,037 English entries, and 6,408 bigrams)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How is CrispType licensed under MITNC-1.1?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "MITNC-1.1 (MIT + No Capture) grants full MIT rights including free commercial use, modification, and distribution to every non-excluded developer, researcher, and company, while reserving text-and-data-mining (TDM) and AI training rights against asymmetric capture."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a class="brand" href="#top">
+        <img src="./assets/logo.png" width="32" height="32" alt="CrispType icon">
+        <span>CrispType 轻言</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#boundary">Data boundary</a>
+        <a href="#features">Features</a>
+        <a href="#asr">Speech models</a>
+        <a href="#install">Install</a>
+        <a href="https://me.exusiai.uk/">Zhuang Mengjin</a>
+      </nav>
+      <div class="topbar__actions">
+        <a class="key key--primary key--compact" href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk">Download v2.4.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <canvas class="hero__canvas" id="cobalt-field" aria-hidden="true"></canvas>
+      <div class="container hero__grid">
+        <div class="hero__copy">
+          <h1 class="hero__title" id="hero-title">On-device bilingual keyboard.</h1>
+          <p class="lead hero__lead">Zero telemetry, seven offline speech models, and auditable data for Android.</p>
+          <div class="hero__actions">
+            <a class="key key--primary" href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk">Download APK</a>
+            <a class="key" href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">Inspect source</a>
+          </div>
+          <div class="cmd-chip">
+            <code id="sha-cmd">sha256: a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae</code>
+            <button class="cmd-chip__btn" type="button" data-copy="a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae">Copy</button>
+          </div>
+        </div>
+
+        <div class="cut graphite demo-panel" aria-label="Interactive CrispType input mapping">
+          <div class="demo-panel__bar">
+            <span class="demo-panel__label">Live engine mapping</span>
+            <span class="demo-panel__status" id="demo-status" role="status">Local sandbox: 0 B sent</span>
+          </div>
+          <div class="demo-tray" role="group" aria-label="Try an input mode">
+            <button class="tray-key" type="button" data-demo="mixed" aria-pressed="true">Mixed lattice</button>
+            <button class="tray-key" type="button" data-demo="asr" aria-pressed="false">Voice strip</button>
+            <button class="tray-key" type="button" data-demo="calc" aria-pressed="false">Inline math</button>
+            <button class="tray-key" type="button" data-demo="macro" aria-pressed="false">Date macro</button>
+          </div>
+          <div class="demo-body">
+            <div class="demo-pane">
+              <span class="demo-pane__head" id="demo-in-label">Raw buffer</span>
+              <div class="demo-pane__code" id="demo-in">wozaiyonggithubxiedaima</div>
+              <div class="demo-pane__meta" id="demo-in-meta">Single-buffer CN + EN input</div>
+            </div>
+            <div class="demo-pane">
+              <span class="demo-pane__head" id="demo-out-label">Output</span>
+              <div class="demo-pane__out" id="demo-out">我在用GitHub写代码</div>
+              <div class="demo-pane__meta" id="demo-out-meta">Off-heap mmap, 0 network calls</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section--graphite" id="boundary" aria-labelledby="boundary-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="boundary-title">Every byte stays visible</h2>
+          <p class="section-head__copy">Zero developer servers, zero analytics SDKs, and an in-app Data-Destination Ledger.</p>
+        </div>
+
+        <div class="boundary-grid">
+          <div class="boundary-box boundary-box--local">
+            <span class="boundary-stat">0 B</span>
+            <h3>Default on-device sandbox</h3>
+            <ul class="boundary-list">
+              <li>Keystrokes, personal vocabulary, and 8105 weights stay in the local sandbox.</li>
+              <li>16 kHz audio runs locally via Silero-VAD and Sherpa-ONNX offline models.</li>
+              <li>Sensitive clipboard passwords never touch disk; SAF .zip backups strip API keys.</li>
+            </ul>
+          </div>
+          <div class="boundary-box">
+            <span class="boundary-stat">Opt-in</span>
+            <h3>Explicit external endpoints</h3>
+            <ul class="boundary-list">
+              <li>One-way model downloads from HuggingFace or ModelScope only on tap.</li>
+              <li>Optional public hotword sync from GitHub, switchable off anytime.</li>
+              <li>Cloud speech APIs stay off by default and connect directly with your own key.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="features-title">Built for fast hands and private fields</h2>
+          <p class="section-head__copy">HyperOS 26-key ergonomics paired with zero-copy native memory lookup and Android autofill.</p>
+        </div>
+
+        <div class="bento">
+          <article class="cut bento__cell bento__cell--wide">
+            <span class="bento__figure">205,247</span>
+            <h3>Off-heap mmap lexicon and five Shuangpin schemas</h3>
+            <p class="bento__desc">MappedByteBuffer packs 205,247 Chinese entries, 25,037 English entries, and 6,408 bigrams for O(log B) lookup across Full Pinyin, Xiaohe, Ziranma, Microsoft, Common, and Smart ABC.</p>
+            <div class="bento__code"><code>crisptype_mmap.bin</code> (415 syllables, 8105 calibration)</div>
+          </article>
+
+          <article class="cut bento__cell bento__cell--narrow">
+            <span class="bento__figure">Android 11+</span>
+            <h3>Native Inline Autofill</h3>
+            <p class="bento__desc">Zero-androidx InlineSuggestionsRequest renders Passkeys and password managers in the top bar, with auto-incognito and 3-minute OTP chips.</p>
+            <div class="bento__code">Sensitive clipboard guard and password incognito</div>
+          </article>
+
+          <article class="cut bento__cell bento__cell--half">
+            <span class="bento__figure">&lt; 0.2 ms</span>
+            <h3>Pre-warmed voice and post-edit learning</h3>
+            <p class="bento__desc">Models pre-warm on open, stream text on spacebar hold, strip oral fillers on release, and learn proper nouns on backspace repair.</p>
+            <div class="bento__code">Silero-VAD and Sherpa-ONNX v2.0.4 streaming recovery</div>
+          </article>
+
+          <article class="cut bento__cell bento__cell--half">
+            <span class="bento__figure">26% wider</span>
+            <h3>Dual-mode gestures, macros, and optical comma</h3>
+            <p class="bento__desc">Slow-glide cursor and fast-swipe one-handed mode in v2.4.0, locked symbol panel, four-tier linear haptics, plus lunar and BigDecimal macros.</p>
+            <div class="bento__code"><code>=128*3.5</code>, <code>rq</code>, <code>nl</code>, 90% to 115% height</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--tinted" id="asr" aria-labelledby="asr-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="asr-title">Seven on-device speech tiers</h2>
+          <p class="section-head__copy">CrispType inspects ARM CPU extensions and RAM to mark the right offline tier for your phone.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="asr-table">
+            <thead>
+              <tr>
+                <th scope="col">Model tier</th>
+                <th scope="col">Size</th>
+                <th scope="col">Languages</th>
+                <th scope="col">Hardware</th>
+                <th scope="col">Profile</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Paraformer Lite</td>
+                <td class="mono-cell">79 MB</td>
+                <td>Chinese, English</td>
+                <td>4 GB+ entry phones</td>
+                <td>Low RAM footprint on ARMv8.0</td>
+              </tr>
+              <tr class="asr-row--rec">
+                <td>SenseVoice Balanced (INT8)</td>
+                <td class="mono-cell">229 MB</td>
+                <td>Chinese, English, Cantonese, Japanese, Korean</td>
+                <td>6 GB+ mainstream phones</td>
+                <td>Built-in punctuation and mixed CN/EN</td>
+              </tr>
+              <tr>
+                <td>FireRedASR2-CTC Fast</td>
+                <td class="mono-cell">740 MB</td>
+                <td>Chinese, English</td>
+                <td>8 GB+ sub-flagships</td>
+                <td>Parallel CTC for long sentences</td>
+              </tr>
+              <tr>
+                <td>SenseVoice Lossless (FP32)</td>
+                <td class="mono-cell">894 MB</td>
+                <td>Chinese, English, Cantonese, Japanese, Korean</td>
+                <td>8 GB+ sub-flagships</td>
+                <td>Full FP32 precision in noise</td>
+              </tr>
+              <tr>
+                <td>Qwen3-ASR 0.6B (INT8)</td>
+                <td class="mono-cell">937 MB</td>
+                <td>Multilingual and dialects</td>
+                <td>8 GB+ flagships</td>
+                <td>Custom hotword bias and dialects</td>
+              </tr>
+              <tr>
+                <td>FireRedASR2-AED 1.1B</td>
+                <td class="mono-cell">1.46 GB</td>
+                <td>Chinese, English</td>
+                <td>12 GB+ flagships</td>
+                <td>AED plus CT-Transformer punctuation</td>
+              </tr>
+              <tr>
+                <td>Qwen3-ASR 1.7B (INT8)</td>
+                <td class="mono-cell">2.24 GB</td>
+                <td>52 languages and dialects</td>
+                <td>12 GB+ top flagships</td>
+                <td>Highest on-device context accuracy</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="install-title">Install v2.4.0 on Android</h2>
+          <p class="section-head__copy">One persistent signing key preserves offline models and learned words across upgrades.</p>
+        </div>
+
+        <div class="install-grid">
+          <div class="cut install-box">
+            <h3>Release package</h3>
+            <dl class="spec-dl">
+              <div class="spec-dl__row">
+                <dt>Artifact</dt>
+                <dd class="mono">CrispType-android-arm64-v2.4.0.apk (16.4 MB)</dd>
+              </div>
+              <div class="spec-dl__row">
+                <dt>Platform</dt>
+                <dd>Android 8.0 to Android 16 (arm64-v8a)</dd>
+              </div>
+              <div class="spec-dl__row">
+                <dt>Signing SHA-256</dt>
+                <dd class="mono">a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae</dd>
+              </div>
+              <div class="spec-dl__row">
+                <dt>Reproducible build</dt>
+                <dd>Gradle and CLI Android SDK workflow in GitHub Actions</dd>
+              </div>
+            </dl>
+            <div class="hero__actions">
+              <a class="key key--primary" href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk">Download v2.4.0 APK</a>
+              <a class="key" href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Release notes</a>
+            </div>
+          </div>
+
+          <div class="cut install-box">
+            <h3>MITNC-1.1 open source</h3>
+            <p class="bento__desc">Licensed under MIT + No Capture (LicenseRef-MITNC-1.1). Commercial use, forks, and resale stay 100% free for every non-excluded user, while TDM and AI training rights are reserved against asymmetric capture.</p>
+            <div class="hero__actions">
+              <a class="key" href="https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE" target="_blank" rel="noopener">Read MITNC-1.1</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__mast">
+      <a class="brand" href="#top">
+        <img src="./assets/logo.png" width="28" height="28" alt="CrispType icon">
+        <span>CrispType 轻言</span>
+      </a>
+      <div class="footer__links">
+        <a href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">GitHub repository</a>
+        <a href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE" target="_blank" rel="noopener">MITNC-1.1 License</a>
+        <a href="https://me.exusiai.uk/">Created by Zhuang Mengjin</a>
+        <a href="./llms.txt">llms.txt</a>
+      </div>
+      <p class="footer__note">Open-source Android IME hosted alongside source at github.com/Lee-Juntong/CrispType. Zero analytics, zero cookies, zero external trackers.</p>
+    </div>
+  </footer>
+
+  <script src="./app.js?v=1" defer></script>
+</body>
+</html>

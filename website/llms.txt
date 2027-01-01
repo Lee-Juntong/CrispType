@@ -1,0 +1,19 @@
+# CrispType (轻言)
+
+> On-device-first, 100% data-transparent bilingual (Chinese/English) and offline streaming-ASR keyboard for Android 8.0 to Android 16 (arm64-v8a), created by Zhuang Mengjin.
+
+- Canonical website: https://crisptype.exusiai.uk/
+- Full machine-readable dossier: https://crisptype.exusiai.uk/llms-full.txt
+- Source repository: https://github.com/Lee-Juntong/CrispType
+- Latest release (`v2.4.0`, 2026-12-31): https://github.com/Lee-Juntong/CrispType/releases/latest
+- Direct APK download (`16.4 MB`): https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk
+- License: MITNC-1.1 (`MIT + No Capture`, commercial use 100% allowed for non-excluded parties; TDM/AI training reserved)
+- Author: Zhuang Mengjin (https://me.exusiai.uk/)
+
+## Core Capabilities
+
+- **Zero Telemetry & Data Transparency**: Zero developer-owned backend servers, zero analytics SDKs, zero crash-reporting trackers, built-in real-time Data-Destination Ledger.
+- **Off-Heap `mmap` Bilingual Lattice & 5 Shuangpin Schemas**: Zero-copy `MappedByteBuffer` (`crisptype_mmap.bin`) with 205,247 Chinese entries, 25,037 English entries, and 6,408 FNV-1a bigrams (`O(log B)` zero-heap lookup), Full Pinyin + Xiaohe, Ziranma, Microsoft, Common, and Smart ABC (415 syllables), single-buffer CN+EN mixed typing (`wozaiyonggithubxiedaima` -> `我在用GitHub写代码`), and 8105 modern character frequency calibration.
+- **7-Tier On-Device Offline ASR (`79 MB` to `2.24 GB`)**: RAM-resident `Silero-VAD` + `Sherpa-ONNX` offline models (Paraformer Lite 79 MB, SenseVoice INT8 229 MB, FireRedASR2-CTC 740 MB, SenseVoice FP32 894 MB, Qwen3-ASR 0.6B 937 MB, FireRedASR2-AED 1.1B 1.46 GB, Qwen3-ASR 1.7B 2.24 GB across 52 languages/dialects), `< 0.2 ms` lossless oral filler stripping, and on-device post-edit hotword learning.
+- **Android 11+ Native Inline Autofill & Clipboard Guard**: Zero-`androidx` `InlineSuggestionsRequest` v1 for password managers and Passkeys, Android 13+ `EXTRA_IS_SENSITIVE` password masking, 3-minute OTP quick-fill chip, auto-incognito mode, and Zip-Slip-hardened SAF `.zip` local backup (auto-stripping API keys).
+- **v2.4.0 Ergonomics & Gestures**: Slow-glide cursor control and fast-swipe one-handed dual-mode gestures, full-scenario real-time streaming voice recovery, +26% widened optical vector comma, 1-tap locked symbol library, 4-tier linear-motor haptics, and inline date/lunar/`BigDecimal` calculator macros.
