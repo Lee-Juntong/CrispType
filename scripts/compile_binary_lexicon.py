@@ -3,9 +3,29 @@
 # Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3) and global equivalents; see LICENSE.
 """
 Compiles `cn_lexicon.tsv`, `en_lexicon.tsv`, Mainstream Conversational Mandarin Frequency
-Calibration, and a curated permissive Mandarin contextual Bigram table into a flat little-endian
-memory-mapped binary asset (`assets/crisptype_mmap.bin`, stored uncompressed `ZIP_STORED` inside
-the APK for <2ms zero-copy `MappedByteBuffer` mapping).
+Calibration, and an expanded permissive Mandarin contextual Bigram table into a zero-heap
+prefix-compressed block-indexed memory-mapped binary asset (`assets/crisptype_mmap.bin`,
+stored uncompressed `ZIP_STORED` inside the APK for <2ms zero-copy `MappedByteBuffer` mapping).
+
+Format (`MAGIC = 0x32425443` "CTB2", `VERSION = 3`, 64-byte little-endian header):
+  First 32 bytes remain 100% compatible with CI release metadata readers:
+    [0..3]   magic = 0x32425443 ("CTB2")
+    [4..7]   version = 3
+    [8..11]  bigramCount (B)
+    [12..15] bigramOffset (64)
+    [16..19] totalCnCount (C, ~1.65M+ Chinese entries)
+    [20..23] hotCnStreamOffset (top ~52,000 hot CN entries for <50ms RAM warm-up)
+    [24..27] enCount (E, ~58,000+ English entries)
+    [28..31] enStreamOffset
+  Extended v3 Off-Heap Index Directory (bytes 32..63):
+    [32..35] hotCnCount
+    [36..39] cnBlockCount (64 entries per block, sorted by compact_pinyin ASC, -qWeight ASC)
+    [40..43] cnBlockDirOffset (cnBlockCount * int32 offsets)
+    [44..47] cnBlocksDataOffset
+    [48..51] jpEntryCount (~320,000+ Jianpin entries, top 40 per Jianpin key)
+    [52..55] jpBlockCount (64 entries per block, sorted by jianpin_key ASC, -qWeight ASC)
+    [56..59] jpBlockDirOffset (jpBlockCount * int32 offsets)
+    [60..63] jpBlocksDataOffset
 """
 import struct
 from pathlib import Path
@@ -17,6 +37,10 @@ OUT_BIN = ASSETS / "crisptype_mmap.bin"
 FNV_OFFSET_64 = 0xCBF29CE484222325
 FNV_PRIME_64 = 0x100000001B3
 MASK64 = (1 << 64) - 1
+BLOCK_SIZE = 64
+HOT_CN_MULTI_CAP = 46000
+MAX_BIGRAM_CAP = 420000
+MAX_JP_PER_KEY = 16
 
 
 def to_signed_64(u: int) -> int:
@@ -38,7 +62,47 @@ def compute_pair_hash64(prev_word: str, next_word: str) -> int:
     return to_signed_64(h)
 
 
-# Modern 8105 Character & Conversational Mandarin Frequency Calibration (v2.3.0):
+def encode_uleb128(val: int) -> bytes:
+    out = bytearray()
+    v = val & 0xFFFFFFFF
+    while True:
+        b = v & 0x7F
+        v >>= 7
+        if v:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            break
+    return bytes(out)
+
+
+def compute_compact_and_mask(py_seg: str) -> tuple[bytes, int, bytes] | None:
+    syls = [s for s in py_seg.split("'") if s]
+    if not syls:
+        return None
+    compact_parts = []
+    jp_parts = []
+    mask = 0
+    pos = 0
+    for idx, s in enumerate(syls):
+        compact_parts.append(s)
+        jp_parts.append(s[0])
+        pos += len(s)
+        if idx < len(syls) - 1:
+            if pos - 1 >= 31:
+                return None
+            mask |= (1 << (pos - 1))
+    compact_str = "".join(compact_parts)
+    if not (1 <= len(compact_str) <= 31):
+        return None
+    try:
+        c_bytes = compact_str.encode("ascii")
+        jp_bytes = "".join(jp_parts).encode("ascii")
+    except UnicodeEncodeError:
+        return None
+    return c_bytes, mask, jp_bytes
+
+
 PACKED_MODERN_8105_SINGLE_CHARS = [
     "a:啊680,阿368,吖202,锕20,嗄8,呵8,腌6|ai:爱449,艾223,哎205,唉192,哀185,挨160,埃160,矮159|an:按460,安440,案340,暗300,岸187,俺140,黯126,庵84|ang:昂159,肮88,盎73,卬24|ao:傲215,奥211,熬130,敖108,澳102,懊98,凹98,嗷92|ba:吧780,把740,八348,爸311,巴307,罢233,拔209,霸188|bai:白523,百382,败270,摆266,拜234,柏139,掰79,伯42|ban:半400,办381,般379,板295,班293,伴214,版191,搬174|bang:帮373,膀204,邦180,棒156,绑141,榜126,傍118,磅78|bao:保367,报366,包335,宝316,抱306,暴248,爆218,薄193",
     "bei:被573,备361,北344,背330,呗257,杯252,辈246,悲232|ben:本543,奔241,笨172,贲59,苯51,锛28,畚20,犇16|beng:崩260,蹦240,泵150,绷111,迸93,甭77,嘣58,镚18|bi:比482,必379,毕287,笔244,避242,闭233,鼻217,逼215|bian:边533,便471,变439,遍236,编205,辩160,鞭146,辨135|biang:𰻝7|biao:表426,标267,镖146,彪126,飙82,婊76,骠52,镳51|bie:别496,憋126,瘪80,鳖68,蹩54,癿8|bin:宾280,滨250,彬220,斌180,鬓81,缤69,镔67,濒67|bing:并460,兵416,冰310,病303,柄156,饼124,禀117,秉97",
@@ -81,8 +145,9 @@ PACKED_MODERN_8105_SINGLE_CHARS = [
     "zang:脏185,葬140,藏77,赃74,臧64,奘51,牂16,驵13|zao:早406,造306,遭208,糟173,澡141,躁139,燥114,凿90|ze:则400,责320,择300,泽212,啧110,仄44,笮26,帻23|zei:贼202,鲗10|zen:怎538,谮22|zeng:增228,赠110,憎92,曾51,锃49,缯45,甑30,罾17|zha:扎220,炸212,眨169,诈121,乍106,喳99,渣91,栅82|zhai:摘147,宅137,寨132,债128,窄117,斋105,翟79,择17|zhan:站386,战376,展317,占235,斩172,沾147,蘸129,绽128|zhang:张480,长450,章360,掌304,丈232,帐196,仗171,障149",
     "zhao:找445,照340,招321,赵304,召187,罩182,着169,爪154|zhe:这960,着520,者456,折236,哲187,遮155,浙102,辙84|zhei:这1081|zhen:真594,阵367,震263,镇241,珍212,针192,振184,朕139|zheng:正569,整375,政329,争316,证292,征221,郑215,睁213|zhi:只620,知540,直480,至440,之420,指380,值375,制368|zhong:中820,种548,重487,终377,众357,钟288,忠210,仲160|zhou:周383,州270,皱213,洲196,咒177,宙144,舟139,骤128|zhu:住480,主460,注400,助360,祝340,著260,朱253,珠243|zhua:抓160,爪155,髽10,挝6",
     "zhuai:拽130,跩7|zhuan:转422,专269,赚164,传145,砖124,撰86,篆57,馔36|zhuang:装340,状267,庄241,撞230,壮206,妆139,桩110,幢104|zhui:追303,坠144,缀89,锥84,惴75,赘74,椎68,骓35|zhun:准359,谆54,肫21,窀14,衠10,𬘯6,屯6|zhuo:桌266,卓182,着169,捉166,琢120,灼115,拙102,浊95|zi:字520,子500,自480,资306,紫261,姿190,滋174,吱131|zong:总422,宗261,纵206,踪202,综113,棕86,鬃55,粽53|zou:走574,奏172,揍106,邹96,诹25,驺23,陬19,鄹14|zu:组342,足338,族285,祖228,阻213,租170,卒124,诅104",
-    "zuan:钻189,攥88,纂50,缵24,躜15,赚6|zui:最543,嘴351,罪252,醉211,蕞19,觜6,槜6,咀6|zun:尊240,遵134,樽48,鳟27,撙17,噂7,𨱔6,嶟6|zuo:做590,作532,坐401,左310,座276,昨232,佐134,琢120"
+    "zuan:钻189,攥88,纂50,缵24,躜15,赚6|zui:最543,嘴351,罪252,醉211,蕞19,觜6,槜6,咀6|zun:尊240,遵134,樽48,鳟27,撙17,噂7,𨱔6,嶟6|zuo:做590,作532,坐401,左310,座276,昨232,佐134,琢120",
 ]
+
 
 def _build_single_char_table():
     out = {}
@@ -104,6 +169,7 @@ def _build_single_char_table():
             if cmap:
                 out[py] = (cmap, max(450, min_wt - 200))
     return out
+
 
 MODERN_SINGLE_CHAR_TABLE = _build_single_char_table()
 
@@ -144,301 +210,41 @@ CORE_MANDARIN_WEIGHTS = {
     ("shang'jie", "上街"): 130000,
     ("shou'lian", "收敛"): 132000,
     ("shou'lian", "手链"): 128000,
-    ("an'jian", "按键"): 48000,
-    ("ban'li", "办理"): 58000,
-    ("bao'liu", "保留"): 56000,
-    ("ben'lai", "本来"): 66000,
-    ("bi'li", "比例"): 60000,
-    ("bu'guo", "不过"): 74000,
-    ("bu'hao", "不好"): 66000,
-    ("bu'hao'yi'si", "不好意思"): 78000,
-    ("bu'hui", "不会"): 78000,
-    ("bu'ju", "布局"): 44000,
-    ("bu'neng", "不能"): 76000,
-    ("bu'shi", "不是"): 85000,
-    ("bu'yao", "不要"): 76000,
-    ("bu'yong", "不用"): 70000,
-    ("bu'zhi'dao", "不知道"): 88000,
-    ("cha'bu'duo", "差不多"): 76000,
-    ("chang'an", "长按"): 46000,
-    ("chang'gui", "常规"): 46000,
-    ("chang'he", "场合"): 52000,
-    ("chang'jian", "常见"): 48000,
-    ("chang'jian'zi", "常见字"): 42000,
-    ("chang'yong'zi", "常用字"): 44000,
-    ("che'hui", "撤回"): 56000,
-    ("chi'fan", "吃饭"): 68000,
-    ("chong'fu", "重复"): 54000,
-    ("chu'fa", "出发"): 62000,
-    ("chu'lai", "出来"): 72000,
-    ("ci'ku", "词库"): 48000,
-    ("da'jia", "大家"): 86000,
-    ("da'suan", "打算"): 62000,
-    ("da'xue", "大学"): 68000,
-    ("da'zi", "打字"): 74000,
-    ("da'zi", "搭子"): 32000,
-    ("dai'ma", "代码"): 64000,
-    ("dan'shi", "但是"): 88000,
-    ("dan'xin", "担心"): 58000,
-    ("dang'shi", "当时"): 64000,
-    ("dao'zhi", "导致"): 64000,
-    ("de'shi", "的是"): 48000,
-    ("de'shi'hou", "的时候"): 80000,
-    ("deng'ji", "等级"): 52000,
-    ("di'fang", "地方"): 74000,
-    ("di'zhi", "地址"): 71000,
-    ("dian'ji", "点击"): 66000,
-    ("dian'nao", "电脑"): 74000,
-    ("dian'shi", "电视"): 56000,
-    ("dian'zan", "点赞"): 58000,
-    ("dian'zi", "电子"): 66000,
-    ("ding'zhi", "定制"): 44000,
-    ("dong'xi", "东西"): 80000,
-    ("dong'zuo", "动作"): 55000,
-    ("dou'hao", "逗号"): 42000,
-    ("dou'shi", "都是"): 76000,
-    ("du'zhe", "读者"): 46000,
-    ("du'zi", "独自"): 48000,
-    ("duan'xin", "短信"): 56000,
-    ("dui'xiang", "对象"): 56000,
-    ("dui'zhang", "队长"): 52000,
-    ("duo'jiu", "多久"): 60000,
-    ("duo'shao", "多少"): 74000,
-    ("duo'zhong", "多种"): 45000,
-    ("er'qie", "而且"): 72000,
-    ("fa'piao", "发票"): 58000,
-    ("fang'fa", "方法"): 70000,
-    ("fen'pei", "分配"): 54000,
-    ("fu'hao", "符号"): 52000,
-    ("gai'ban", "改版"): 40000,
-    ("gai'bian", "改变"): 66000,
-    ("gan'jue", "感觉"): 76000,
-    ("gan'tan'hao", "感叹号"): 34000,
-    ("ge'zhong", "各种"): 64000,
-    ("gen'ben", "根本"): 62000,
-    ("geng'xin", "更新"): 64000,
-    ("gong'bu", "公布"): 56000,
-    ("gong'neng", "功能"): 68000,
-    ("gong'neng'jian", "功能键"): 42000,
-    ("gong'zi", "工资"): 58000,
-    ("gong'zuo", "工作"): 82000,
-    ("guan'bi", "关闭"): 64000,
-    ("guan'zhu", "关注"): 68000,
-    ("gui'ze", "规则"): 54000,
-    ("guo'lai", "过来"): 68000,
-    ("ha'ha", "哈哈"): 86000,
-    ("hai'hao", "还好"): 64000,
-    ("hai'shi", "还是"): 85000,
-    ("hao'hao", "好好"): 68000,
-    ("hao'ma", "号码"): 60000,
-    ("he'he", "呵呵"): 52000,
-    ("hei'hei", "嘿嘿"): 48000,
-    ("hen'hao", "很好"): 66000,
-    ("hou'mian", "后面"): 68000,
-    ("hua'mian", "画面"): 58000,
-    ("hui'bao", "汇报"): 42000,
-    ("hui'fu", "回复"): 58000,
-    ("hui'lai", "回来"): 68000,
-    ("huo'zhe", "或者"): 70000,
-    ("ji'de", "记得"): 66000,
-    ("ji'qi", "机器"): 45000,
-    ("ji'qi", "极其"): 46000,
-    ("ji'shi", "及时"): 52000,
-    ("ji'shu", "技术"): 72000,
-    ("jian'dan", "简单"): 68000,
-    ("jie'shao", "介绍"): 64000,
-    ("jie'shou", "接受"): 60000,
-    ("jie'shu", "结束"): 64000,
-    ("jin'lai", "进来"): 58000,
-    ("jin'tian", "今天"): 86000,
-    ("jiu'shi", "就是"): 86000,
-    ("ju'hao", "句号"): 38000,
-    ("jue'de", "觉得"): 86000,
-    ("jue'ding", "决定"): 68000,
-    ("kan'kan", "看看"): 72000,
-    ("ke'bu'ke'yi", "可不可以"): 74000,
-    ("ke'neng", "可能"): 78000,
-    ("ke'yi", "可以"): 96000,
-    ("le'ba", "了吧"): 46000,
-    ("ling'wai", "另外"): 72000,
-    ("mei'guan'xi", "没关系"): 76000,
-    ("mei'you", "没有"): 95000,
-    ("ming'tian", "明天"): 82000,
-    ("ming'xian", "明显"): 52000,
-    ("na'ge", "那个"): 84000,
-    ("na'li", "那里"): 64000,
-    ("na'me", "那么"): 64000,
-    ("na'yang", "那样"): 56000,
-    ("na'yang'zi", "那样子"): 44000,
-    ("ni'hao", "你好"): 88000,
-    ("ni'men", "你们"): 82000,
-    ("peng'you", "朋友"): 82000,
-    ("pian'yi", "便宜"): 58000,
-    ("pin'yin", "拼音"): 56000,
-    ("ping'tai", "平台"): 72000,
-    ("pu'tong", "普通"): 66000,
-    ("qi'guai", "奇怪"): 48000,
-    ("qi'lai", "起来"): 70000,
-    ("qi'shi", "其实"): 78000,
-    ("qian'mian", "前面"): 66000,
-    ("qian'ming", "签名"): 54000,
-    ("quan'li", "权利"): 48000,
-    ("quan'mian", "全面"): 62000,
-    ("ran'hou", "然后"): 78000,
-    ("ru'guo", "如果"): 85000,
-    ("ru'kou", "入口"): 44000,
-    ("ruan'jian", "软件"): 66000,
-    ("shang'hai", "上海"): 68000,
-    ("shang'mian", "上面"): 64000,
-    ("she'hui", "社会"): 70000,
-    ("she'ji", "设计"): 66000,
-    ("she'zhi", "设置"): 68000,
-    ("shen'me", "什么"): 95000,
-    ("sheng'huo", "生活"): 76000,
-    ("sheng'ji", "升级"): 60000,
-    ("sheng'ming", "生命"): 56000,
-    ("sheng'mu", "声母"): 36000,
-    ("sheng'ri", "生日"): 62000,
-    ("shi'bu'shi", "是不是"): 82000,
-    ("shi'he", "适合"): 62000,
-    ("shi'hou", "时候"): 90000,
-    ("shi'ji", "实际"): 58000,
-    ("shi'jian", "事件"): 52000,
-    ("shi'jian", "时间"): 86000,
-    ("shi'jie", "世界"): 70000,
-    ("shi'li", "实力"): 58000,
-    ("shi'ma", "是吗"): 54000,
-    ("shi'shi", "事实"): 52000,
-    ("shi'shi", "试试"): 50000,
-    ("shou'ji", "手机"): 83000,
-    ("shou'ru", "收入"): 58000,
-    ("shou'wei", "首位"): 42000,
-    ("shu'ju", "数据"): 74000,
-    ("shu'liang", "数量"): 64000,
-    ("shu'ru", "输入"): 68000,
-    ("shui'jiao", "睡觉"): 68000,
-    ("shun'li", "顺利"): 62000,
-    ("shuo'hua", "说话"): 66000,
-    ("shuo'ming", "说明"): 66000,
-    ("si'lu", "思路"): 56000,
-    ("sui'ran", "虽然"): 76000,
-    ("suo'yi", "所以"): 82000,
-    ("ta'men", "他们"): 84000,
-    ("ti'jiao", "提交"): 62000,
-    ("tiao'jian", "条件"): 66000,
-    ("tong'ji", "统计"): 58000,
-    ("tong'zhi", "通知"): 58000,
-    ("tou'piao", "投票"): 52000,
-    ("tu'pian", "图片"): 68000,
-    ("tui'jian", "推荐"): 70000,
-    ("wai'mian", "外面"): 66000,
-    ("wan'an", "晚安"): 64000,
-    ("wan'mei", "完美"): 62000,
-    ("wang'luo", "网络"): 68000,
-    ("wei'lai", "未来"): 72000,
-    ("wei'le", "为了"): 78000,
-    ("wei'shen'me", "为什么"): 92000,
-    ("wen'hao", "问号"): 36000,
-    ("wen'ming", "文明"): 54000,
-    ("wen'ti", "问题"): 84000,
-    ("wo'mei", "我没"): 56000,
-    ("wo'men", "我们"): 96000,
-    ("wu'li", "物理"): 54000,
-    ("wu'liao", "无聊"): 52000,
-    ("xi'huan", "喜欢"): 78000,
-    ("xi'lie", "系列"): 62000,
-    ("xi'tong", "系统"): 70000,
-    ("xi'wang", "希望"): 74000,
-    ("xi'zao", "洗澡"): 52000,
-    ("xia'ci", "下次"): 70000,
-    ("xia'lai", "下来"): 68000,
-    ("xia'zai", "下载"): 72000,
-    ("xian'chang", "现场"): 66000,
-    ("xian'jin", "现金"): 48000,
-    ("xian'zai", "现在"): 90000,
-    ("xian'zhi", "限制"): 56000,
-    ("xiao'lv", "效率"): 66000,
-    ("xiao'xi", "消息"): 72000,
-    ("xie'xie", "谢谢"): 84000,
-    ("xin'li", "心理"): 58000,
-    ("xin'li", "心里"): 60000,
-    ("xin'xi", "信息"): 76000,
-    ("xing'cheng", "行程"): 54000,
-    ("xiu'xi", "休息"): 64000,
-    ("xu'yao", "需要"): 84000,
-    ("xuan'chuan", "宣传"): 56000,
-    ("xuan'ze", "选择"): 76000,
-    ("xue'xi", "学习"): 75000,
-    ("xue'xiao", "学校"): 70000,
-    ("yan'wen'zi", "颜文字"): 48000,
-    ("yi'ban", "一般"): 66000,
-    ("yi'ge", "一个"): 88000,
-    ("yi'hou", "以后"): 68000,
-    ("yi'jing", "已经"): 84000,
-    ("yi'qi", "一起"): 76000,
-    ("yi'qian", "以前"): 64000,
-    ("yi'xia", "一下"): 78000,
-    ("yi'yang", "一样"): 72000,
-    ("yi'yuan", "医院"): 64000,
-    ("yi'zhi", "一直"): 72000,
-    ("yin'wei", "因为"): 84000,
-    ("ying'gai", "应该"): 76000,
-    ("you'mei'you", "有没有"): 82000,
-    ("you'shang", "右上"): 34000,
-    ("you'xia", "右下"): 34000,
-    ("you'xia'jiao", "右下角"): 36000,
-    ("yun'mu", "韵母"): 34000,
-    ("zai'jia", "在家"): 58000,
-    ("zai'jian", "再见"): 68000,
-    ("zan'men", "咱们"): 62000,
-    ("zao'can", "早餐"): 54000,
-    ("zen'me", "怎么"): 93000,
-    ("zen'me'ban", "怎么办"): 80000,
-    ("zen'me'yang", "怎么样"): 84000,
-    ("zen'yang", "怎样"): 54000,
-    ("zeng'jia", "增加"): 56000,
-    ("zhang'hao", "账号"): 58000,
-    ("zhao'dao", "找到"): 64000,
-    ("zhe'ci", "这次"): 68000,
-    ("zhe'ge", "这个"): 92000,
-    ("zhe'li", "这里"): 72000,
-    ("zhe'me", "这么"): 68000,
-    ("zhe'yang", "这样"): 78000,
-    ("zhe'yang'zi", "这样子"): 56000,
-    ("zhe'zhong", "这种"): 68000,
-    ("zhen'de", "真的"): 78000,
-    ("zhen'zheng", "真正"): 64000,
-    ("zheng'chang", "正常"): 74000,
-    ("zheng'ming", "证明"): 58000,
-    ("zheng'zai", "正在"): 74000,
-    ("zhi'chi", "支持"): 76000,
-    ("zhi'dao", "知道"): 88000,
-    ("zhi'hou", "之后"): 72000,
-    ("zhi'hui", "只会"): 45000,
-    ("zhi'hui", "智慧"): 46000,
-    ("zhi'jian", "之间"): 64000,
-    ("zhi'jie", "直接"): 78000,
-    ("zhi'qian", "之前"): 72000,
-    ("zhi'wei", "只为"): 42000,
-    ("zhong'dian", "重点"): 64000,
-    ("zhong'wen'zi", "中文字"): 44000,
-    ("zhou'mo", "周末"): 60000,
-    ("zhu'ce", "注册"): 62000,
-    ("zhuan'men", "专门"): 56000,
-    ("zi'dong", "自动"): 66000,
-    ("zi'ji", "自己"): 92000,
-    ("zong'he", "综合"): 56000,
-    ("zong'jie", "总结"): 62000,
-    ("zui'da", "最大"): 62000,
-    ("zui'hou", "最后"): 70000,
-    ("zui'jin", "最近"): 82000,
-    ("zuo'shang", "左上"): 34000,
-    ("zuo'tian", "昨天"): 78000,
-    ("zuo'xia", "左下"): 36000,
-    ("zuo'xia'jiao", "左下角"): 38000
+    ("ke'yi", "可以"): 190000,
+    ("mei'you", "没有"): 190000,
+    ("bu'shi", "不是"): 192000,
+    ("shen'me", "什么"): 190000,
+    ("wo'men", "我们"): 188000,
+    ("zhi'dao", "知道"): 188000,
+    ("xian'zai", "现在"): 186000,
+    ("zen'me", "怎么"): 186000,
+    ("zhe'ge", "这个"): 186000,
+    ("jin'tian", "今天"): 182000,
+    ("wei'shen'me", "为什么"): 180000,
+    ("shi'hou", "时候"): 178000,
+    ("yi'jing", "已经"): 178000,
+    ("jue'de", "觉得"): 178000,
+    ("bu'zhi'dao", "不知道"): 176000,
+    ("ni'hao", "你好"): 175000,
+    ("le'ke", "乐刻"): 68000,
+    ("le'ke'yun'dong", "乐刻运动"): 72000,
+    ("le'ke'jian'shen", "乐刻健身"): 70000,
+    ("le'ke'ci'ka", "乐刻次卡"): 66000,
+    ("ci'ka", "次卡"): 64000,
+    ("yue'ka", "月卡"): 74000,
+    ("nian'ka", "年卡"): 68000,
+    ("ji'ka", "季卡"): 58000,
+    ("zhou'ka", "周卡"): 54000,
 }
 
-BRAND_EXEMPT = {("qing'yan", "轻言"), ("qing'yan'shu'ru'fa", "轻言输入法")}
+BRAND_EXEMPT = {
+    ("qing'yan", "轻言"),
+    ("qing'yan'shu'ru'fa", "轻言输入法"),
+    ("le'ke", "乐刻"),
+    ("le'ke'yun'dong", "乐刻运动"),
+    ("le'ke'jian'shen", "乐刻健身"),
+    ("le'ke'ci'ka", "乐刻次卡"),
+}
 ARCHAIC_DEMOTE = {
     ("chi'le", "敕勒"): 1800,
     ("ce'shi", "侧室"): 1600,
@@ -469,11 +275,13 @@ ARCHAIC_DEMOTE = {
     ("xian", "咁"): 500,
     ("xian", "见"): 650,
     ("yue", "说"): 650,
-    ("zhi", "识"): 650
+    ("zhi", "识"): 650,
 }
 
+RARE_CLASSICAL_CHARS = set(
+    "敕熠稷嫡庶妾婢妃嫔朕陛薨诰祠祀祭祷禅衲僧道妖魔鬼怪仙侠剑诀斩煞噬魂魄尸棺墓冢祠庙殿阁亭轩廊榭舫斋庵寺观阙宫阙卿相侯伯子男爵禄俸赋税徭役兵戈甲胄旌旗鼓角烽燧城池关隘塞漠胡虏夷狄蛮戎羌羯氐鲜卑契丹女真蒙古满洲"
+)
 
-RARE_CLASSICAL_CHARS = set("敕熠稷嫡庶妾婢妃嫔朕陛薨诰祠祀祭祷禅衲僧道妖魔鬼怪仙侠剑诀斩煞噬魂魄尸棺墓冢祠庙殿阁亭轩廊榭舫斋庵寺观阙宫阙卿相侯伯子男爵禄俸赋税徭役兵戈甲胄旌旗鼓角烽燧城池关隘塞漠胡虏夷狄蛮戎羌羯氐鲜卑契丹女真蒙古满洲")
 
 def _apply_rare_char_penalty(wd: str, wt: int) -> int:
     if len(wd) >= 2:
@@ -484,7 +292,8 @@ def _apply_rare_char_penalty(wd: str, wt: int) -> int:
             return max(900, wt // 4)
     return wt
 
-def calibrate_cn_weight(py: str, wd: str, wt: int):
+
+def calibrate_cn_weight(py: str, wd: str, wt: int) -> int | None:
     syls = [s for s in py.split("'") if s]
     if len(wd) >= 2 and len(syls) != len(wd):
         return None
@@ -506,7 +315,6 @@ def calibrate_cn_weight(py: str, wd: str, wt: int):
     return _apply_rare_char_penalty(wd, wt)
 
 
-# High-signal permissive daily Mandarin & tech contextual Bigram collocations
 STATIC_BIGRAMS = [
     ("我", "在", 48000), ("我在", "用", 48000), ("在", "用", 46000),
     ("今天", "天气", 42000), ("今天", "下午", 38000), ("今天", "晚上", 38000), ("今天", "早上", 34000),
@@ -530,6 +338,9 @@ STATIC_BIGRAMS = [
     ("下载", "完成", 42000), ("正在", "下载", 42000), ("连接", "成功", 40000), ("设置", "页面", 40000),
     ("内存", "占用", 44000), ("响应", "速度", 44000), ("平均", "速度", 42000), ("准确", "率", 45000),
     ("能", "天使", 48000), ("轻", "言", 48000), ("硅基", "流动", 48000), ("通义", "千问", 48000),
+    ("乐刻", "次卡", 52000), ("乐刻", "运动", 50000), ("乐刻", "健身", 50000), ("乐刻", "月卡", 48000),
+    ("乐刻", "季卡", 46000), ("乐刻", "年卡", 46000), ("乐刻", "团课", 46000), ("购买", "次卡", 44000),
+    ("健身", "次卡", 46000), ("游泳", "次卡", 44000), ("团购", "次卡", 44000), ("核销", "次卡", 42000),
     ("我们", "一起", 38000), ("我们", "可以", 40000), ("你们", "好", 36000), ("大家", "好", 42000),
     ("不好", "意思", 46000), ("没", "关系", 46000), ("不用", "谢", 44000), ("辛", "苦了", 44000),
     ("早点", "休息", 44000), ("注意", "安全", 44000), ("一路", "顺风", 42000), ("生日", "快乐", 46000),
@@ -537,32 +348,125 @@ STATIC_BIGRAMS = [
 ]
 
 
+def _common_prefix_len(a: bytes, b: bytes) -> int:
+    limit = min(len(a), len(b), 31)
+    i = 0
+    while i < limit and a[i] == b[i]:
+        i += 1
+    return i
+
+
+def encode_cn_blocks(sorted_records: list[tuple[bytes, int, bytes, int]]) -> tuple[bytes, bytes, int]:
+    """
+    sorted_records: list of `(compact_bytes, break_mask, word_utf8_bytes, q_weight_u16)`
+    sorted by `(compact_bytes ASC, -q_weight_u16 ASC, word_utf8_bytes ASC)`.
+    Returns `(block_dir_bytes, blocks_data_bytes, block_count)` where `block_dir` stores relative
+    offsets from `cnBlocksDataOffset`.
+    """
+    dir_offsets = []
+    data_buf = bytearray()
+    n = len(sorted_records)
+    for start in range(0, n, BLOCK_SIZE):
+        dir_offsets.append(len(data_buf))
+        chunk = sorted_records[start : start + BLOCK_SIZE]
+        prev_key = b""
+        prev_mask = -1
+        for idx, (c_bytes, mask, w_bytes, q_wt) in enumerate(chunk):
+            w_len = len(w_bytes)
+            if idx > 0 and c_bytes == prev_key and w_len <= 63:
+                if mask == prev_mask:
+                    data_buf.append(0xC0 | w_len)
+                    data_buf += w_bytes
+                    data_buf += struct.pack("<H", q_wt)
+                else:
+                    data_buf.append(0x80 | w_len)
+                    data_buf += encode_uleb128(mask)
+                    data_buf += w_bytes
+                    data_buf += struct.pack("<H", q_wt)
+                    prev_mask = mask
+            else:
+                shared = 0 if idx == 0 else _common_prefix_len(prev_key, c_bytes)
+                suffix = c_bytes[shared:]
+                data_buf.append(shared)  # bit 7 == 0 (0..31)
+                data_buf.append(len(suffix))
+                data_buf += suffix
+                data_buf += encode_uleb128(mask)
+                data_buf.append(w_len)
+                data_buf += w_bytes
+                data_buf += struct.pack("<H", q_wt)
+                prev_key = c_bytes
+                prev_mask = mask
+
+    dir_buf = bytearray()
+    for off in dir_offsets:
+        dir_buf += struct.pack("<I", off)
+    return bytes(dir_buf), bytes(data_buf), len(dir_offsets)
+
+
+def encode_jp_blocks(sorted_jp: list[tuple[bytes, bytes, int]]) -> tuple[bytes, bytes, int]:
+    """
+    sorted_jp: list of `(jp_bytes, word_utf8_bytes, q_weight_u16)`
+    sorted by `(jp_bytes ASC, -q_weight_u16 ASC)`.
+    """
+    dir_offsets = []
+    data_buf = bytearray()
+    n = len(sorted_jp)
+    for start in range(0, n, BLOCK_SIZE):
+        dir_offsets.append(len(data_buf))
+        chunk = sorted_jp[start : start + BLOCK_SIZE]
+        prev_key = b""
+        for idx, (jp_bytes, w_bytes, q_wt) in enumerate(chunk):
+            w_len = len(w_bytes)
+            if idx > 0 and jp_bytes == prev_key and w_len <= 63:
+                data_buf.append(0x80 | w_len)
+                data_buf += w_bytes
+                data_buf += struct.pack("<H", q_wt)
+            else:
+                shared = 0 if idx == 0 else _common_prefix_len(prev_key, jp_bytes)
+                suffix = jp_bytes[shared:]
+                data_buf.append(shared)
+                data_buf.append(len(suffix))
+                data_buf += suffix
+                data_buf.append(w_len)
+                data_buf += w_bytes
+                data_buf += struct.pack("<H", q_wt)
+                prev_key = jp_bytes
+
+    dir_buf = bytearray()
+    for off in dir_offsets:
+        dir_buf += struct.pack("<I", off)
+    return bytes(dir_buf), bytes(data_buf), len(dir_offsets)
+
+
 def build():
-    bigram_map = {}
+    bigram_map: dict[int, int] = {}
     for w1, w2, bonus in STATIC_BIGRAMS:
         h = compute_pair_hash64(w1, w2)
         bigram_map[h] = max(bigram_map.get(h, 0), bonus)
 
-    merged_cn = {}
-    two_char_freq = {}
+    merged_cn: dict[tuple[str, str], int] = {}
+    two_char_freq: dict[str, int] = {}
+    one_char_freq: dict[str, int] = {}
+
     cn_tsv = ASSETS / "cn_lexicon.tsv"
-    for line in cn_tsv.read_text(encoding="utf-8").splitlines():
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split("\t")
-        if len(parts) < 3:
-            continue
-        py, wd, wt_s = parts[0].strip(), parts[1].strip(), parts[2].strip()
-        try:
-            raw_wt = int(wt_s)
-        except ValueError:
-            continue
-        wt = calibrate_cn_weight(py, wd, raw_wt)
-        if wt is None:
-            continue
-        key = (py, wd)
-        if wt > merged_cn.get(key, -1):
-            merged_cn[key] = wt
+    with cn_tsv.open("r", encoding="utf-8") as f:
+        for line in f:
+            if not line or line[0] == "#":
+                continue
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 3:
+                continue
+            py, wd, wt_s = parts[0].strip(), parts[1].strip(), parts[2].strip()
+            try:
+                raw_wt = int(wt_s)
+            except ValueError:
+                continue
+            wt = calibrate_cn_weight(py, wd, raw_wt)
+            if wt is None:
+                continue
+            key = (py, wd)
+            if wt > merged_cn.get(key, -1):
+                merged_cn[key] = wt
 
     for (py, wd), cwt in CORE_MANDARIN_WEIGHTS.items():
         if cwt > merged_cn.get((py, wd), -1):
@@ -572,37 +476,60 @@ def build():
             if (py, ch) not in ARCHAIC_DEMOTE and swt > merged_cn.get((py, ch), -1):
                 merged_cn[(py, ch)] = swt
 
-    cn_entries = []
-    for (py, wd), wt in sorted(merged_cn.items(), key=lambda kv: (-kv[1], kv[0][0])):
-        py_b = py.encode("ascii", errors="ignore")
-        wd_b = wd.encode("utf-8")
-        if 1 <= len(py_b) <= 250 and 1 <= len(wd_b) <= 250:
-            cn_entries.append((py_b, wd_b, wt))
-            if len(wd) == 2 and wt >= 2500:
-                two_char_freq[wd] = max(two_char_freq.get(wd, 0), wt)
+    # Prepare full CN list, hot CN startup stream, and Jianpin groups
+    full_cn_records = []
+    hot_singles = []
+    hot_multis = []
+    jp_buckets: dict[bytes, list[tuple[int, bytes]]] = {}
 
-    # Load empirical spoken Mandarin bigrams mined from Apache-2.0 dialogue corpora
+    for (py, wd), wt in sorted(merged_cn.items(), key=lambda kv: (-kv[1], kv[0][0])):
+        wd_b = wd.encode("utf-8")
+        if not (1 <= len(wd_b) <= 63):
+            continue
+        parsed = compute_compact_and_mask(py)
+        if parsed is None:
+            continue
+        c_bytes, mask, jp_bytes = parsed
+        q_wt = min(65535, max(1, (wt + 2) // 4))
+        full_cn_records.append((c_bytes, mask, wd_b, q_wt))
+
+        py_b = py.encode("ascii")
+        wlen = len(wd)
+        if wlen == 1:
+            hot_singles.append((py_b, wd_b, wt))
+            if wt >= 350:
+                one_char_freq[wd] = max(one_char_freq.get(wd, 0), wt)
+        else:
+            if len(hot_multis) < HOT_CN_MULTI_CAP:
+                hot_multis.append((py_b, wd_b, wt))
+            if wlen == 2 and wt >= 1800:
+                two_char_freq[wd] = max(two_char_freq.get(wd, 0), wt)
+            if 2 <= len(jp_bytes) <= 8 and wt >= 2250:
+                b_list = jp_buckets.setdefault(jp_bytes, [])
+                if len(b_list) < MAX_JP_PER_KEY:
+                    b_list.append((q_wt, wd_b))
+
+    # Load empirical spoken Mandarin bigrams
     mined_tsv = ASSETS / "mined_bigrams.tsv"
     if mined_tsv.exists():
-        for line in mined_tsv.read_text(encoding="utf-8").splitlines():
-            parts = line.split("\t")
-            if len(parts) >= 3:
-                w1, w2 = parts[0].strip(), parts[1].strip()
-                try:
-                    b_sc = int(parts[2].strip())
-                except ValueError:
-                    continue
-                if w1 and w2:
-                    h = compute_pair_hash64(w1, w2)
-                    if b_sc > bigram_map.get(h, 0):
-                        bigram_map[h] = b_sc
+        with mined_tsv.open("r", encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 3:
+                    w1, w2 = parts[0].strip(), parts[1].strip()
+                    try:
+                        b_sc = int(parts[2].strip())
+                    except ValueError:
+                        continue
+                    if w1 and w2:
+                        h = compute_pair_hash64(w1, w2)
+                        if b_sc > bigram_map.get(h, 0):
+                            bigram_map[h] = min(65535, b_sc)
 
-    # Mine multi-granularity 3..5-char phrases (1+2, 2+1, 2+2, 2+3, 3+2)
-    one_char_freq = {wd_b.decode("utf-8"): wt for _, wd_b, wt in cn_entries if len(wd_b.decode("utf-8")) == 1 and wt >= 350}
-    for _, wd_b, wt in cn_entries:
-        wd = wd_b.decode("utf-8")
+    # Mine structural 3..5-char compound transitions from high-confidence modern phrases
+    for (py, wd), wt in merged_cn.items():
         n_w = len(wd)
-        if n_w == 3 and wt >= 2400:
+        if n_w == 3 and wt >= 2600:
             for split_k in (1, 2):
                 left, right = wd[:split_k], wd[split_k:]
                 l_ok = (left in one_char_freq) if split_k == 1 else (left in two_char_freq)
@@ -616,63 +543,126 @@ def build():
             left, right = wd[:2], wd[2:]
             if left in two_char_freq and right in two_char_freq:
                 h = compute_pair_hash64(left, right)
-                bonus = min(36000, 12000 + wt * 2)
+                bonus = min(38000, 12000 + wt)
                 if bonus > bigram_map.get(h, 0):
                     bigram_map[h] = bonus
 
-    en_entries = []
-    en_tsv = ASSETS / "en_lexicon.tsv"
-    for line in en_tsv.read_text(encoding="utf-8").splitlines():
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split("\t")
-        if len(parts) < 3:
-            continue
-        lk, wd, wt_s = parts[0].strip(), parts[1].strip(), parts[2].strip()
-        try:
-            wt = int(wt_s)
-        except ValueError:
-            continue
-        lk_b = lk.encode("ascii", errors="ignore")
-        wd_b = wd.encode("utf-8")
-        if 1 <= len(lk_b) <= 250 and 1 <= len(wd_b) <= 250:
-            en_entries.append((lk_b, wd_b, wt))
-
-    sorted_bigrams = sorted(bigram_map.items(), key=lambda kv: kv[0])
+    # Cap bigrams to top MAX_BIGRAM_CAP by bonus score, then sort ascending by signed hash64
+    if len(bigram_map) > MAX_BIGRAM_CAP:
+        top_bg = sorted(bigram_map.items(), key=lambda kv: -kv[1])[:MAX_BIGRAM_CAP]
+        sorted_bigrams = sorted(top_bg, key=lambda kv: kv[0])
+    else:
+        sorted_bigrams = sorted(bigram_map.items(), key=lambda kv: kv[0])
 
     bigram_buf = bytearray()
     for h64, bonus in sorted_bigrams:
-        bigram_buf += struct.pack("<qi", h64, bonus)
+        bigram_buf += struct.pack("<qH", h64, min(65535, max(1, bonus)))
 
-    cn_buf = bytearray()
-    for py_b, wd_b, wt in cn_entries:
-        cn_buf += struct.pack("<B", len(py_b)) + py_b + struct.pack("<B", len(wd_b)) + wd_b + struct.pack("<i", wt)
+    # Sort full CN index by (compact_bytes ASC, -q_wt ASC, word_utf8 ASC)
+    full_cn_records.sort(key=lambda r: (r[0], -r[3], r[2]))
+    cn_dir_bytes, cn_data_bytes, cn_block_count = encode_cn_blocks(full_cn_records)
+
+    # Flatten & sort Jianpin index by (jp_bytes ASC, -q_wt ASC)
+    flat_jp = []
+    for jp_b in sorted(jp_buckets.keys()):
+        items = jp_buckets[jp_b]
+        seen_w = set()
+        for q_wt, wd_b in items:
+            if wd_b not in seen_w:
+                seen_w.add(wd_b)
+                flat_jp.append((jp_b, wd_b, q_wt))
+    jp_dir_bytes, jp_data_bytes, jp_block_count = encode_jp_blocks(flat_jp)
+
+    # Pack hot CN startup stream (singles + top 46,000 phrases)
+    hot_cn_entries = hot_singles + hot_multis
+    hot_cn_buf = bytearray()
+    for py_b, wd_b, wt in hot_cn_entries:
+        hot_cn_buf += struct.pack("<B", len(py_b)) + py_b + struct.pack("<B", len(wd_b)) + wd_b + struct.pack("<i", wt)
+
+    # Pack EN startup stream
+    en_entries = []
+    en_tsv = ASSETS / "en_lexicon.tsv"
+    with en_tsv.open("r", encoding="utf-8") as f:
+        for line in f:
+            if not line or line[0] == "#":
+                continue
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 3:
+                continue
+            lk, wd, wt_s = parts[0].strip(), parts[1].strip(), parts[2].strip()
+            try:
+                wt = int(wt_s)
+            except ValueError:
+                continue
+            lk_b = lk.encode("ascii", errors="ignore")
+            wd_b = wd.encode("utf-8")
+            if 1 <= len(lk_b) <= 250 and 1 <= len(wd_b) <= 250:
+                en_entries.append((lk_b, wd_b, wt))
 
     en_buf = bytearray()
     for lk_b, wd_b, wt in en_entries:
         en_buf += struct.pack("<B", len(lk_b)) + lk_b + struct.pack("<B", len(wd_b)) + wd_b + struct.pack("<i", wt)
 
-    header_size = 32
-    bigram_off = header_size
-    cn_off = bigram_off + len(bigram_buf)
-    en_off = cn_off + len(cn_buf)
+    # Align major sections to 4-byte boundaries
+    def pad4(buf: bytearray):
+        rem = len(buf) % 4
+        if rem:
+            buf += b"\x00" * (4 - rem)
+
+    body = bytearray()
+    header_size = 64
+
+    bigram_off = header_size + len(body)
+    body += bigram_buf
+    pad4(body)
+
+    cn_dir_off = header_size + len(body)
+    body += cn_dir_bytes
+    cn_data_off = header_size + len(body)
+    body += cn_data_bytes
+    pad4(body)
+
+    jp_dir_off = header_size + len(body)
+    body += jp_dir_bytes
+    jp_data_off = header_size + len(body)
+    body += jp_data_bytes
+    pad4(body)
+
+    hot_cn_off = header_size + len(body)
+    body += hot_cn_buf
+    pad4(body)
+
+    en_off = header_size + len(body)
+    body += en_buf
 
     header = struct.pack(
-        "<IIIIIIII",
-        0x32425443,  # "CTB2"
-        1,           # version 1
-        len(sorted_bigrams),
-        bigram_off,
-        len(cn_entries),
-        cn_off,
-        len(en_entries),
-        en_off,
+        "<IIIIIIIIIIIIIIII",
+        0x32425443,             # [0..3]   "CTB2"
+        3,                      # [4..7]   version = 3
+        len(sorted_bigrams),    # [8..11]  bigramCount
+        bigram_off,             # [12..15] bigramOffset
+        len(full_cn_records),   # [16..19] totalCnCount (read by CI release sync!)
+        hot_cn_off,             # [20..23] hotCnStreamOffset
+        len(en_entries),        # [24..27] enCount
+        en_off,                 # [28..31] enStreamOffset
+        len(hot_cn_entries),    # [32..35] hotCnCount
+        cn_block_count,         # [36..39] cnBlockCount
+        cn_dir_off,             # [40..43] cnBlockDirOffset
+        cn_data_off,            # [44..47] cnBlocksDataOffset
+        len(flat_jp),           # [48..51] jpEntryCount
+        jp_block_count,         # [52..55] jpBlockCount
+        jp_dir_off,             # [56..59] jpBlockDirOffset
+        jp_data_off,            # [60..63] jpBlocksDataOffset
     )
 
-    OUT_BIN.write_bytes(header + bigram_buf + cn_buf + en_buf)
+    OUT_BIN.write_bytes(header + body)
     print(
-        f"Built {OUT_BIN.name}: {OUT_BIN.stat().st_size:,} bytes | "
-        f"Bigrams={len(sorted_bigrams):,} | CN={len(cn_entries):,} | EN={len(en_entries):,}"
+        f"Built {OUT_BIN.name} (v3 off-heap block-indexed): {OUT_BIN.stat().st_size:,} bytes "
+        f"({OUT_BIN.stat().st_size / (1024 * 1024):.2f} MB) | "
+        f"TotalCN={len(full_cn_records):,} ({cn_block_count:,} blocks, {(len(cn_dir_bytes)+len(cn_data_bytes))/(1024*1024):.2f} MB) | "
+        f"Jianpin={len(flat_jp):,} ({(len(jp_dir_bytes)+len(jp_data_bytes))/(1024*1024):.2f} MB) | "
+        f"Bigrams={len(sorted_bigrams):,} ({len(bigram_buf)/(1024*1024):.2f} MB) | "
+        f"HotCN={len(hot_cn_entries):,} | EN={len(en_entries):,}"
     )
 
 

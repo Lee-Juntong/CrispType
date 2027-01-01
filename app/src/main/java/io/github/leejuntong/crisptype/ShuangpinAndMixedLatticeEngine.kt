@@ -6,19 +6,8 @@ package io.github.leejuntong.crisptype
 import java.util.Locale
 
 /**
- * CrispType (轻言) v2.0.0 — 5 Mainstream Shuangpin Schemas (`小鹤双拼`, `自然码`, `微软双拼`, `通用双拼`, `智能ABC`)
- * + Single-Buffer CN+EN Mixed Lattice Decoder (`rime-ice` `melt_eng` + `reduce_english_filter` architecture).
- *
- * Architecture highlights:
- * 1. **Zero-Table-Rebuild Inverse Shuangpin Compiler**:
- *    Rather than hardcoding fragile manual reverse tables that risk missing rare syllables (`dia`, `lia`, `nüe`, `lüe`, `iong`, `uang`, `o`, `er`),
- *    `ShuangpinMapper` defines the exact forward `(initial, final) -> 2-key Shuangpin code` specification for each official schema
- *    and pre-indexes the exact inverse `twoKeyCode -> List<ValidQuanpinSyllable>` across all 413 Mandarin syllables at initialization!
- *    Guarantees 100.0% 413-syllable coverage across every schema with O(1) runtime pair lookup!
- * 2. **Single-Buffer CN+EN Mixed Viterbi Lattice (`MixedCnEnLatticeDecoder`)**:
- *    Decodes mixed Chinese+English input typed in one continuous buffer (`wozaiyonggithubxiedaima` -> `我在用GitHub写代码`,
- *    `mingtiankaizoomhuiyi` -> `明天开Zoom会议`, `geiwofageemail` -> `给我发个email`, `maileiphone` -> `买了iPhone`)
- *    while penalizing Pinyin-colliding short English words (`women` -> `我们`, `rug` -> `如果`, `man` -> `慢`) so Chinese never gets hijacked.
+ * CrispType (轻言) v2.6.0 — 5 Mainstream Shuangpin Schemas (`小鹤双拼`, `自然码`, `微软双拼`, `通用双拼`, `智能ABC`)
+ * + Single-Buffer CN+EN Mixed Lattice Decoder.
  */
 enum class ShuangpinSchema(val id: String, val displayName: String, val usesSemicolonKey: Boolean) {
     QUANPIN("quanpin", "全拼（默认）", false),
@@ -110,7 +99,6 @@ object ShuangpinMapper {
             "g" to 'g', "k" to 'k', "h" to 'h', "j" to 'j', "q" to 'q', "x" to 'x',
             "r" to 'r', "z" to 'z', "c" to 'c', "s" to 's', "y" to 'y', "w" to 'w'
         )
-        // Microsoft uses 'v' for üe (lüe/nüe = lv/nv) and 'y' for ü (lü/nü = ly/ny); Common ;=ing uses 't' for üe and 'v' for ü (allow both safely!)
         val vKeys = if (isMicrosoft) listOf('y', 'v') else listOf('v', 'y')
         val veKeys = if (isMicrosoft) listOf('v', 't') else listOf('t', 'v')
         val finMap = mapOf(
@@ -171,8 +159,7 @@ object ShuangpinMapper {
     private fun splitQuanpinInitialFinal(syllable: String): Pair<String, String> {
         for (init in INITIALS_ORDER) {
             if (syllable.startsWith(init) && syllable.length > init.length) {
-                var fin = syllable.substring(init.length)
-                // Normalize j/q/x/y + u/ue/uan/un -> ü equivalents where appropriate
+                val fin = syllable.substring(init.length)
                 return init to fin
             }
         }
@@ -207,7 +194,6 @@ object ShuangpinMapper {
                         val ik = def.initialToKey[ini] ?: continue
                         val fks = ArrayList<Char>(3)
                         def.finalToKeys[fin]?.let { fks.addAll(it) }
-                        // Handle j/q/x + u -> v (ü) & ue -> ve
                         if (ini in listOf("j", "q", "x", "y")) {
                             if (fin == "u") def.finalToKeys["v"]?.forEach { if (it !in fks) fks.add(it) }
                             if (fin == "ue") def.finalToKeys["ve"]?.forEach { if (it !in fks) fks.add(it) }
@@ -234,9 +220,6 @@ object ShuangpinMapper {
         }
     }
 
-    /**
-     * Decodes a raw Shuangpin keystroke buffer into up to 12 valid Quanpin syllable paths.
-     */
     fun decodeShuangpinBuffer(
         rawBuffer: String,
         schema: ShuangpinSchema,
@@ -256,7 +239,6 @@ object ShuangpinMapper {
             val pair = cleaned.substring(idx, idx + 2)
             val hits = pairMap[pair]
             if (hits.isNullOrEmpty()) {
-                // Not a valid Shuangpin pair (e.g. embedded English word like "github"): bail out gracefully so raw/mixed decoder can inspect!
                 return null
             }
             slotOptions.add(hits)
@@ -269,7 +251,6 @@ object ShuangpinMapper {
             slotOptions.add(listOf(mappedIni))
         }
 
-        // Cartesian expansion capped at 12 combinations
         var paths = listOf(emptyList<String>())
         for (opts in slotOptions) {
             val next = ArrayList<List<String>>(minOf(12, paths.size * opts.size))
@@ -290,10 +271,6 @@ object ShuangpinMapper {
         )
     }
 
-    /**
-     * Verifies 100% reachability of every syllable in [validSyllables] for [schema].
-     * Returns any unreachable syllables (expected: empty list for all 5 schemas!).
-     */
     fun findUnreachableSyllables(schema: ShuangpinSchema, validSyllables: Set<String>): List<String> {
         ensureCompiled(validSyllables)
         val pairMap = compiledPairTables?.get(schema) ?: return validSyllables.toList()
@@ -306,7 +283,7 @@ object ShuangpinMapper {
 }
 
 /**
- * Single-Buffer Chinese + English Mixed Lattice Decoder (`rime-ice` `melt_eng` + `reduce_english_filter`).
+ * Single-Buffer Chinese + English Mixed Lattice Decoder.
  */
 object MixedCnEnLatticeDecoder {
 
@@ -314,7 +291,7 @@ object MixedCnEnLatticeDecoder {
         "github" to "GitHub", "gitlab" to "GitLab", "gitee" to "Gitee",
         "iphone" to "iPhone", "ipad" to "iPad", "ipod" to "iPod", "imac" to "iMac",
         "macos" to "macOS", "ios" to "iOS", "ipados" to "iPadOS", "watchos" to "watchOS",
-        "android" to "Android", "harmonyos" to "HarmonyOS", "hyperos" to "HyperOS",
+        "android" to "Android", "harmonyos" to "HarmonyOS",
         "coloros" to "ColorOS", "originos" to "OriginOS", "magicos" to "MagicOS", "oneui" to "OneUI",
         "windows" to "Windows", "linux" to "Linux", "ubuntu" to "Ubuntu", "debian" to "Debian",
         "wechat" to "WeChat", "whatsapp" to "WhatsApp", "youtube" to "YouTube", "tiktok" to "TikTok",
@@ -339,6 +316,7 @@ object MixedCnEnLatticeDecoder {
         "vscode" to "VSCode", "cursor" to "Cursor", "neovim" to "Neovim", "termux" to "Termux",
         "google" to "Google", "apple" to "Apple", "microsoft" to "Microsoft", "nvidia" to "NVIDIA",
         "qualcomm" to "Qualcomm", "snapdragon" to "Snapdragon", "dimensity" to "Dimensity",
+        "carplay" to "CarPlay",
         "readme" to "README", "license" to "LICENSE", "todo" to "TODO",
         "api" to "API", "sdk" to "SDK", "ndk" to "NDK", "jni" to "JNI", "apk" to "APK", "aab" to "AAB",
         "json" to "JSON", "yaml" to "YAML", "xml" to "XML", "html" to "HTML", "css" to "CSS", "sql" to "SQL",
@@ -351,13 +329,21 @@ object MixedCnEnLatticeDecoder {
         "ai" to "AI", "ui" to "UI", "ux" to "UX", "os" to "OS", "ip" to "IP", "pr" to "PR", "ci" to "CI", "db" to "DB"
     )
 
-    private val CURATED_2CHAR_TECH = setOf("ai", "ui", "ux", "os", "ip", "pr", "ci", "db")
+    // Non-Pinyin 2-char tech abbreviations safe in lowercase (`ui`, `ux`, `os`, `ip`, `pr`, `db` are NOT valid Quanpin syllables;
+    // whereas `ci` = 次/此/词 and `ai` = 爱/矮 MUST NEVER hijack all-lowercase Chinese Pinyin buffers like `lekecika` -> `了可CI卡`!)
+    private val CURATED_NON_PINYIN_2CHAR_TECH = setOf("ui", "ux", "os", "ip", "pr", "db")
 
     /**
-     * Short/common English words that collide directly with high-frequency Mandarin Pinyin syllables (`reduce_english_filter`).
-     * Penalized heavily inside mixed decoding so Chinese phrases like `我们` (`women`), `如果` (`rug`), `什么` (`shenme`) are never hijacked.
+     * Brand / acronym keys that also decompose into valid Mandarin Pinyin syllables (`ci` -> 次, `ai` -> 爱, `api` -> 阿批, `ota` -> 哦他,
+     * `lean` -> 乐安, `haiku` -> 海枯, `hunyuan` -> 混元). Never promote these inside an all-lowercase valid-Quanpin Chinese buffer
+     * unless the user explicitly typed at least one uppercase letter (`CI`, `AI`, `API`).
      */
+    private val PINYIN_COLLIDING_BRAND_TOKENS = setOf(
+        "ci", "ai", "api", "ota", "lean", "haiku", "hunyuan"
+    )
+
     private val PINYIN_COLLIDING_EN_WORDS = setOf(
+        "ci", "ai", "bi", "di", "li", "mi", "ni", "pi", "qi", "ri", "si", "ti", "xi", "yi", "zi",
         "women", "woman", "man", "men", "he", "she", "me", "we", "an", "in", "on", "no", "to", "do", "go", "so",
         "rug", "line", "make", "date", "time", "long", "song", "gang", "hang", "ping", "ding", "chan", "chen",
         "tang", "wang", "yang", "zhang", "fang", "kong", "hong", "dong", "tong", "rong", "bing", "ming", "ning",
@@ -395,10 +381,6 @@ object MixedCnEnLatticeDecoder {
         return dictSurface ?: lower
     }
 
-    /**
-     * Decodes a single continuous ASCII buffer (`len in 5..36`) into mixed Chinese + English sentence candidate(s)
-     * ONLY when the best path genuinely contains BOTH at least one Chinese span AND at least one high-confidence English span!
-     */
     fun decodeMixedSentence(
         rawBuffer: String,
         validSyllables: Set<String>,
@@ -426,7 +408,7 @@ object MixedCnEnLatticeDecoder {
         val edgesAt = Array(n) { ArrayList<Edge>(8) }
 
         for (i in 0 until n) {
-            val maxSpan = minOf(n, i + 20)
+            val maxSpan = minOf(n, i + 22)
             for (j in i + 1..maxSpan) {
                 val sub = lower.substring(i, j)
                 val segs = segmentPinyin(sub)
@@ -449,7 +431,7 @@ object MixedCnEnLatticeDecoder {
                 val rawSlice = clean.substring(i, j)
                 val rawHasUpper = rawSlice.any { it in 'A'..'Z' }
 
-                if (len == 2 && subLower !in CURATED_2CHAR_TECH && !rawSlice.all { it in 'A'..'Z' }) {
+                if (len == 2 && subLower !in CURATED_NON_PINYIN_2CHAR_TECH && !rawSlice.all { it in 'A'..'Z' }) {
                     continue
                 }
 
@@ -457,15 +439,20 @@ object MixedCnEnLatticeDecoder {
                 val enHit = lookupEnglishWord(subLower)
                 if (!brandKnown && enHit == null) continue
                 if (len == 3 && !brandKnown && (enHit?.second ?: 0) < 12000) continue
-                // Never split a pure lowercase valid-Quanpin buffer using short non-brand English fragments (`chil饿`, `皮any`)
                 if (wholeIsValidQuanpin && !hasAnyUpper && !brandKnown && len <= 5) continue
 
                 val segs = segmentPinyin(subLower)
                 val isValidQuanpin = segs.isNotEmpty() && segs.all { it in validSyllables }
-                val collidesWithPinyin = subLower in PINYIN_COLLIDING_EN_WORDS ||
-                    (isValidQuanpin && !brandKnown && len <= 5)
 
-                if (collidesWithPinyin && !rawHasUpper) {
+                // Never allow Pinyin-colliding short acronyms (`ci`, `ai`, `api`, `ota`) or any <=3-char valid Quanpin slice
+                // to split an all-lowercase Chinese input unless explicitly typed with uppercase!
+                if (!rawHasUpper && (
+                    subLower in PINYIN_COLLIDING_EN_WORDS ||
+                        subLower in PINYIN_COLLIDING_BRAND_TOKENS ||
+                        (isValidQuanpin && len <= 3) ||
+                        (isValidQuanpin && !brandKnown && len <= 5)
+                    )
+                ) {
                     continue
                 }
 
