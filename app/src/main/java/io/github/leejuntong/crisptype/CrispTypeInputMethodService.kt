@@ -167,6 +167,15 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var lastShiftTapUptimeMs: Long = 0L
     private var activeDirectEnToken: String? = null
     private var dismissedDirectEnToken: String? = null
+    private var cachedEditorContext: ContextualLexiconIntelligence.EditorContextSnapshot =
+        ContextualLexiconIntelligence.EditorContextSnapshot.EMPTY
+    private var cachedEditorContextValid: Boolean = false
+    private var lastSelectedCandWord: String? = null
+    private var lastSelectedCandQueryCompact: String? = null
+    private var lastSelectedCandQuerySeg: String? = null
+    private var lastSelectedCandPrevWord: String? = null
+    private var lastSelectedCandUptimeMs: Long = 0L
+    private var pendingSlmRerankRunnable: Runnable? = null
 
     private val sessionConsumedSyllables = ArrayList<String>(8)
     private val sessionChosenPieces = ArrayList<String>(8)
@@ -311,13 +320,17 @@ class CrispTypeInputMethodService : InputMethodService() {
         super.onCreate()
         prefs = ImePrefs(this)
         initHapticsCache()
-        lexicon = BilingualLexiconEngine(this)
+        lexicon = BilingualLexiconEngine.getSharedInstance(applicationContext)
         lexicon.loadAsync {
             mainHandler.post { refreshCandidates(updateEditorComposing = false) }
             BilingualLexiconEngine.maybeAutoSyncOnlineHotwords(this, prefs)
         }
         voiceEngine = SherpaVoiceEngine(this)
-        voiceEngine.prewarmAsync(prefs)
+        mainHandler.postDelayed({
+            if (::voiceEngine.isInitialized && ::prefs.isInitialized) {
+                voiceEngine.prewarmAsync(prefs)
+            }
+        }, 350L)
         clipboardMgr = ClipboardHistoryManager(this)
         phraseMgr = QuickPhraseManager(this)
         candOverrides = CandidateOverrideStore(this)
@@ -398,6 +411,11 @@ class CrispTypeInputMethodService : InputMethodService() {
         applyThemePalette()
         bodyFrame?.post { syncImmersiveNavigationBar() }
         clipboardMgr.captureLatestClip()
+        isSessionIncognito = ContextualLexiconIntelligence.isSensitiveEditor(info, false)
+        cachedEditorContextValid = false
+        lexicon.ensureHealthyOrReloadAsync {
+            mainHandler.post { refreshCandidates(updateEditorComposing = false) }
+        }
         voiceEngine.prewarmAsync(prefs)
 
         val newPkg = info?.packageName.orEmpty()
@@ -429,6 +447,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
         lastAutoSmartDotUptimeMs = 0L
         lastDismissedSmartDotUptimeMs = 0L
+        cachedEditorContextValid = false
         lastAutoSmartCommaUptimeMs = 0L
         activeDirectEnToken = null
         dismissedDirectEnToken = null
@@ -498,6 +517,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         activeCandidateLengthFilter = 0
         lastAutoSmartDotUptimeMs = 0L
         lastDismissedSmartDotUptimeMs = 0L
+        cachedEditorContextValid = false
         if (::candOverrides.isInitialized) candOverrides.dismissPopup()
         inlineAutofillStrip?.let { InlineAutofillController.clearStrip(it) { hasActiveInlineAutofill = false } }
         resetShiftAndCapsLock()
@@ -515,6 +535,7 @@ class CrispTypeInputMethodService : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         if (isVoiceStreamingComposing) return
+        if (composingBuffer.isEmpty()) cachedEditorContextValid = false
 
         val now = SystemClock.uptimeMillis()
         val hasActiveEditorSpan = candidatesStart >= 0 && candidatesEnd > candidatesStart
@@ -555,8 +576,10 @@ class CrispTypeInputMethodService : InputMethodService() {
         } else if ((newSelStart != oldSelStart || newSelEnd != oldSelEnd) &&
             (now - lastProgrammaticIcMutationUptimeMs) > 85L
         ) {
-            // Non-composing cursor jump: refresh direct-English spell bar & clear stale predictions from old cursor spot
-            if (showPredictionsActive || activeDirectEnToken != null || lastCommittedWord != null) {
+            // Non-composing cursor jump or post-KEYCODE_DEL selection update: refresh direct-English spell bar & clear stale predictions
+            if (showPredictionsActive || activeDirectEnToken != null || lastCommittedWord != null ||
+                (inputLang == InputLang.PURE_EN && !prefs.englishWordMode)
+            ) {
                 showPredictionsActive = false
                 lastCommittedWord = null
                 dismissedDirectEnToken = null
@@ -569,6 +592,7 @@ class CrispTypeInputMethodService : InputMethodService() {
     override fun onWindowHidden() {
         lastAutoSmartDotUptimeMs = 0L
         lastDismissedSmartDotUptimeMs = 0L
+        cachedEditorContextValid = false
         if (::candOverrides.isInitialized) candOverrides.dismissPopup()
         resetShiftAndCapsLock()
         super.onWindowHidden()
@@ -2106,16 +2130,27 @@ class CrispTypeInputMethodService : InputMethodService() {
 
     private fun deletePreviousTokenInEditor() {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(24, 0)?.toString() ?: return
-        if (before.isEmpty()) return
-        var delCount = 1
+        val before = runCatching { ic.getTextBeforeCursor(24, 0)?.toString() }.getOrNull().orEmpty()
+        if (before.isEmpty()) {
+            lastProgrammaticIcMutationUptimeMs = 0L
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            return
+        }
         val last = before.last()
         if (last.isLetterOrDigit() && last.code < 128) {
             var idx = before.lastIndex
             while (idx >= 0 && before[idx].isLetterOrDigit() && before[idx].code < 128) idx--
-            delCount = (before.length - 1 - idx).coerceIn(1, 20)
+            val delCount = (before.length - 1 - idx).coerceIn(1, 20)
+            ic.deleteSurroundingText(delCount, 0)
+            return
         }
-        ic.deleteSurroundingText(delCount, 0)
+        val delUnits = EmojiAndKaomojiSuite.computeLastGraphemeClusterLength(before)
+        if (delUnits > 2) {
+            ic.deleteSurroundingText(delUnits, 0)
+        } else {
+            lastProgrammaticIcMutationUptimeMs = 0L
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        }
     }
 
     private fun makeHyperOsSpaceBar(weight: Float): HyperOsKeyCapView {
@@ -2597,6 +2632,8 @@ class CrispTypeInputMethodService : InputMethodService() {
     internal fun refreshCandidates(updateEditorComposing: Boolean = true) {
         val raw = composingBuffer.toString()
         if (raw.isEmpty()) {
+            pendingSlmRerankRunnable?.let { mainHandler.removeCallbacks(it) }
+            cachedEditorContextValid = false
             if (updateEditorComposing && isEditorComposingActive) {
                 runCatching { currentInputConnection?.commitText("", 1) }
                 isEditorComposingActive = false
@@ -2742,12 +2779,27 @@ class CrispTypeInputMethodService : InputMethodService() {
             }
 
             val last = lastCommittedWord
-            if (showPredictionsActive && prefs.nextWordPrediction && !last.isNullOrBlank()) {
-                val preds = lexicon.predictNextWords(
-                    lastWord = last,
-                    pureEnglishMode = (inputLang == InputLang.PURE_EN),
-                    limit = 12
-                )
+            if (showPredictionsActive && prefs.nextWordPrediction) {
+                val idleSnap = if (prefs.contextualEditorPrediction && !isSessionIncognito && inputLang == InputLang.BILINGUAL_CN_EN) {
+                    ContextualLexiconIntelligence.captureEditorContext(
+                        ic = currentInputConnection,
+                        editorInfo = currentInputEditorInfo,
+                        incognitoPref = isSessionIncognito,
+                        contextualEnabled = true,
+                        packageName = activeEditorPackage
+                    )
+                } else ContextualLexiconIntelligence.EditorContextSnapshot.EMPTY
+                val ctxPreds = if (inputLang == InputLang.BILINGUAL_CN_EN && idleSnap.hasUsableContext) {
+                    ContextualLexiconIntelligence.predictContextualNextWords(idleSnap, last, limit = 6)
+                } else emptyList()
+                val basePreds = if (!last.isNullOrBlank()) {
+                    lexicon.predictNextWords(
+                        lastWord = last,
+                        pureEnglishMode = (inputLang == InputLang.PURE_EN),
+                        limit = 12
+                    )
+                } else emptyList()
+                val preds = (ctxPreds + basePreds).distinct().take(12)
                 currentPredictions = preds
                 if (preds.isNotEmpty()) {
                     toolbarContainer?.visibility = View.GONE
@@ -2786,12 +2838,28 @@ class CrispTypeInputMethodService : InputMethodService() {
             return
         }
 
+        val preeditDisplay = formatEditorComposingPreedit(raw)
+        if (!cachedEditorContextValid) {
+            cachedEditorContext = ContextualLexiconIntelligence.captureEditorContext(
+                ic = currentInputConnection,
+                editorInfo = currentInputEditorInfo,
+                incognitoPref = isSessionIncognito,
+                contextualEnabled = prefs.contextualEditorPrediction,
+                activePreeditDisplay = if (isEditorComposingActive) preeditDisplay else "",
+                activePreeditLen = if (isEditorComposingActive) activeEditorPreeditLen else 0,
+                packageName = activeEditorPackage
+            )
+            cachedEditorContextValid = true
+            if (::voiceEngine.isInitialized) {
+                voiceEngine.activeSurroundingContextBefore = cachedEditorContext.beforeText
+            }
+        }
+
         if (updateEditorComposing && !isVoiceStreamingComposing) {
-            val preedit = formatEditorComposingPreedit(raw)
             lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
-            currentInputConnection?.setComposingText(preedit, 1)
+            currentInputConnection?.setComposingText(preeditDisplay, 1)
             isEditorComposingActive = true
-            activeEditorPreeditLen = preedit.length
+            activeEditorPreeditLen = preeditDisplay.length
         }
 
         toolbarContainer?.visibility = View.GONE
@@ -2809,6 +2877,11 @@ class CrispTypeInputMethodService : InputMethodService() {
                 limit = 28
             )
         } else {
+            if (!lexicon.isHealthyFullLexiconLoaded()) {
+                lexicon.ensureHealthyOrReloadAsync {
+                    mainHandler.post { if (composingBuffer.isNotEmpty()) refreshCandidates(updateEditorComposing = false) }
+                }
+            }
             lexicon.queryChineseEnhanced(
                 rawInput = raw,
                 shuangpinSchema = ShuangpinSchema.fromId(prefs.shuangpinSchemaId),
@@ -2817,10 +2890,17 @@ class CrispTypeInputMethodService : InputMethodService() {
                 enableFuzzy = prefs.fuzzyPinyin,
                 enableTypoCorrection = prefs.typoCorrection,
                 prevCommittedWord = lastCommittedWord,
+                editorContext = cachedEditorContext,
                 limit = 48
             )
         }
-        val cands = candOverrides.applyOverrides(raw, rawCands) { it.text }
+        var cands = candOverrides.applyOverrides(raw, rawCands) { it.text }
+        if (cands.isEmpty()) {
+            val fbText = raw.replace("'", "")
+            if (fbText.isNotEmpty()) {
+                cands = listOf(BilingualLexiconEngine.Candidate(fbText, raw.length, 1, isEnglish = true))
+            }
+        }
         currentCandidates = cands
 
         expandCandBtn?.visibility = if (cands.size > 5) View.VISIBLE else View.GONE
@@ -2854,6 +2934,69 @@ class CrispTypeInputMethodService : InputMethodService() {
         )
         candidateScrollView?.scrollTo(0, 0)
 
+        pendingSlmRerankRunnable?.let { mainHandler.removeCallbacks(it) }
+        if (inputLang == InputLang.BILINGUAL_CN_EN &&
+            prefs.contextualEditorPrediction &&
+            prefs.slmContextRerankEnabled &&
+            !isSessionIncognito &&
+            cachedEditorContext.hasUsableContext &&
+            cands.size >= 2
+        ) {
+            val snapCopy = cachedEditorContext
+            val rawSnapshot = raw
+            val candSnapshot = cands
+            val r = Runnable {
+                if (composingBuffer.toString() != rawSnapshot) return@Runnable
+                ContextualLexiconIntelligence.rerankTopCandidatesAsync(
+                    endpointUrl = prefs.tier3EndpointUrl,
+                    modelName = prefs.tier3ModelName,
+                    rawPinyin = rawSnapshot,
+                    candidates = candSnapshot.take(5).map { it.text },
+                    snapshot = snapCopy
+                ) { preferredWord ->
+                    mainHandler.post {
+                        if (composingBuffer.toString() != rawSnapshot) return@post
+                        val idxMatch = currentCandidates.indexOfFirst { it.text == preferredWord }
+                        if (idxMatch > 0) {
+                            val reordered = currentCandidates.toMutableList()
+                            val chosen = reordered.removeAt(idxMatch)
+                            reordered.add(0, chosen)
+                            currentCandidates = reordered
+                            bindPooledChips(
+                                count = reordered.size,
+                                isPrediction = false,
+                                textAt = { idx -> maybeTraditional(reordered[idx].text) },
+                                onClickAt = { idx ->
+                                    if (idx in reordered.indices) selectCandidate(reordered[idx])
+                                },
+                                onLongClickAt = { idx, anchor ->
+                                    if (idx in reordered.indices) {
+                                        vibrateTick(strong = true, sourceView = anchor)
+                                        candOverrides.showCandidateActionPopup(
+                                            anchorView = anchor,
+                                            isDarkTheme = isDarkTheme,
+                                            queryKey = rawSnapshot,
+                                            word = reordered[idx].text,
+                                            onPinToggled = { refreshCandidates(updateEditorComposing = false) },
+                                            onDeleted = { refreshCandidates(updateEditorComposing = false) },
+                                            onUndoRequested = {
+                                                candOverrides.undoLastSuppress()
+                                                refreshCandidates(updateEditorComposing = false)
+                                            }
+                                        )
+                                        true
+                                    } else false
+                                }
+                            )
+                            if (panelMode == PanelMode.CANDIDATE_GRID) renderActivePanel()
+                        }
+                    }
+                }
+            }
+            pendingSlmRerankRunnable = r
+            mainHandler.postDelayed(r, 80L)
+        }
+
         if (panelMode == PanelMode.CANDIDATE_GRID) {
             renderActivePanel()
         }
@@ -2879,14 +3022,26 @@ class CrispTypeInputMethodService : InputMethodService() {
         val consumedSeg = lexicon.segmentSyllables(consumedRaw.lowercase()).joinToString("'")
         val finalDisplayWord = maybeTraditional(cand.text)
 
-        if (canLearnInCurrentSession()) {
+        val isAsciiFallbackInCn = (inputLang == InputLang.BILINGUAL_CN_EN && cand.text.all { it.code < 128 })
+        if (canLearnInCurrentSession() && !isAsciiFallbackInCn) {
             lexicon.recordSelection(
                 queryCompact = consumedRaw,
                 querySegmented = consumedSeg,
                 prevCommitted = prev,
                 selectedWord = cand.text
             )
+            ContextualLexiconIntelligence.recordCommittedContext(
+                committedText = cand.text,
+                isIncognito = isSessionIncognito,
+                packageName = activeEditorPackage
+            )
+            lastSelectedCandWord = cand.text
+            lastSelectedCandQueryCompact = consumedRaw
+            lastSelectedCandQuerySeg = consumedSeg
+            lastSelectedCandPrevWord = prev
+            lastSelectedCandUptimeMs = SystemClock.uptimeMillis()
         }
+        cachedEditorContextValid = false
 
         if (inputLang == InputLang.BILINGUAL_CN_EN) {
             sessionConsumedSyllables.add(consumedSeg)
@@ -2993,6 +3148,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         lastSpaceCommitUptimeMs = 0L
         lastAutoSmartDotUptimeMs = 0L
         lastDismissedSmartDotUptimeMs = 0L
+        cachedEditorContextValid = false
         lastAutoSmartCommaUptimeMs = 0L
         dismissedDirectEnToken = null
     }
@@ -3100,10 +3256,12 @@ class CrispTypeInputMethodService : InputMethodService() {
             showPredictionsActive = false
             LocalInputStats.resetTypingBoundary()
             val ic = currentInputConnection ?: return
-            val selected = ic.getSelectedText(0)
+            val selected = runCatching { ic.getSelectedText(0) }.getOrNull()
             if (!selected.isNullOrEmpty()) {
                 lastAutoSmartDotUptimeMs = 0L
-                ic.commitText("", 1)
+                cachedEditorContextValid = false
+                lastProgrammaticIcMutationUptimeMs = 0L
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             } else {
                 val now = SystemClock.uptimeMillis()
                 if (lastAutoSmartDotUptimeMs > 0L && (now - lastAutoSmartDotUptimeMs) in 1L..4000L) {
@@ -3113,9 +3271,29 @@ class CrispTypeInputMethodService : InputMethodService() {
                     }
                 }
                 lastAutoSmartDotUptimeMs = 0L
-                val beforeCluster = runCatching { ic.getTextBeforeCursor(14, 0)?.toString() }.getOrNull().orEmpty()
-                val delUnits = EmojiAndKaomojiSuite.computeLastGraphemeClusterLength(beforeCluster).coerceAtLeast(1)
-                ic.deleteSurroundingText(delUnits, 0)
+                val beforeCluster = runCatching { ic.getTextBeforeCursor(16, 0)?.toString() }.getOrNull().orEmpty()
+                val rejected = lastSelectedCandWord
+                if (rejected != null &&
+                    canLearnInCurrentSession() &&
+                    (now - lastSelectedCandUptimeMs) in 1L..4000L &&
+                    beforeCluster.endsWith(maybeTraditional(rejected))
+                ) {
+                    lexicon.penalizeRejectedSelection(
+                        queryCompact = lastSelectedCandQueryCompact,
+                        querySegmented = lastSelectedCandQuerySeg,
+                        prevCommitted = lastSelectedCandPrevWord,
+                        rejectedWord = rejected
+                    )
+                    lastSelectedCandWord = null
+                }
+                cachedEditorContextValid = false
+                val delUnits = EmojiAndKaomojiSuite.computeLastGraphemeClusterLength(beforeCluster)
+                if (delUnits > 2) {
+                    ic.deleteSurroundingText(delUnits, 0)
+                } else {
+                    lastProgrammaticIcMutationUptimeMs = 0L
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                }
             }
             refreshCandidates(updateEditorComposing = false)
         }
