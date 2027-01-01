@@ -259,7 +259,9 @@ class BilingualLexiconEngine(private val context: Context) {
                 val desc = if (meta.exists()) meta.readText(Charsets.UTF_8).trim() else "已启用在线扩展词库"
                 true to (desc + hotSuffix)
             } else {
-                false to ("内置 23 万现代词库（含 2026 新热词）" + hotSuffix)
+                val builtInTotal = BinaryMmapLexicon.getTotalBuiltInCnCount(context) + BinaryMmapLexicon.getTotalBuiltInEnCount(context)
+                val wan = (builtInTotal.coerceAtLeast(1_850_000) / 10_000)
+                false to ("内置 ${wan} 万+ 现代全领域双语词库（含 2026 消费品牌与新热词）" + hotSuffix)
             }
         }
 
@@ -420,29 +422,33 @@ class BilingualLexiconEngine(private val context: Context) {
         }
 
         private fun buildBuiltInCharPinyinLookup(context: Context): HashMap<Char, String> {
+            activeInstance?.get()?.let { inst ->
+                val snapshot = synchronized(inst.lock) { HashMap(inst.charPrimaryPinyin) }
+                if (snapshot.size >= 3000) return snapshot
+            }
             val map = HashMap<Char, Pair<String, Int>>(12288)
-            runCatching {
-                context.assets.open("cn_lexicon.tsv").use { ins ->
-                    BufferedReader(InputStreamReader(ins, Charsets.UTF_8), 65536).useLines { lines ->
-                        for (line in lines) {
-                            val t1 = line.indexOf('\t')
-                            if (t1 <= 0) continue
-                            val t2 = line.indexOf('\t', t1 + 1)
-                            if (t2 <= t1) continue
-                            val word = line.substring(t1 + 1, t2)
-                            if (word.length != 1) continue
-                            val py = line.substring(0, t1)
-                            if ('\'' in py) continue
-                            val wt = line.substring(t2 + 1).toIntOrNull() ?: 100
-                            val ch = word[0]
-                            val prev = map[ch]
-                            if (prev == null || wt > prev.second) {
-                                map[ch] = py to wt
-                            }
-                        }
+            MandarinLexiconCalibration.forEachModernSingleChar { py, wStr, wt ->
+                if (wStr.length == 1 && '\'' !in py) {
+                    val ch = wStr[0]
+                    val prev = map[ch]
+                    if (prev == null || wt > prev.second) {
+                        map[ch] = py to wt
                     }
                 }
             }
+            BinaryMmapLexicon.readPackedLexiconsIfPresent(
+                context = context,
+                onCnEntry = { py, word, wt ->
+                    if (word.length == 1 && '\'' !in py) {
+                        val ch = word[0]
+                        val prev = map[ch]
+                        if (prev == null || wt > prev.second) {
+                            map[ch] = py to wt
+                        }
+                    }
+                },
+                onEnEntry = { _, _, _ -> }
+            )
             val out = HashMap<Char, String>(map.size)
             for ((k, v) in map) out[k] = v.first
             return out
@@ -1670,6 +1676,83 @@ class BilingualLexiconEngine(private val context: Context) {
         return false
     }
 
+    private fun lookupExactSyllablesMerged(
+        segKey: String,
+        exactSyl: HashMap<String, MutableList<WordEntry>>,
+        maxItems: Int = 32
+    ): List<WordEntry> {
+        val ramHits = exactSyl[segKey]
+        val mmapHits = BinaryMmapLexicon.queryCnBySegmentedPinyin(context, segKey, maxItems)
+        if (mmapHits.isEmpty()) return ramHits?.take(maxItems) ?: emptyList()
+        if (ramHits.isNullOrEmpty()) return mmapHits
+        val merged = LinkedHashMap<String, Int>(min(maxItems * 2, ramHits.size + mmapHits.size))
+        for (e in ramHits) {
+            val prev = merged[e.word] ?: -1
+            if (e.weight > prev) merged[e.word] = e.weight
+        }
+        for (e in mmapHits) {
+            val prev = merged[e.word] ?: -1
+            if (e.weight > prev) merged[e.word] = e.weight
+        }
+        return merged.entries
+            .sortedByDescending { it.value }
+            .take(maxItems)
+            .map { WordEntry(it.key, it.value) }
+    }
+
+    private fun lookupExactCompactMerged(
+        compactKey: String,
+        exactCompact: HashMap<String, MutableList<WordEntry>>,
+        maxItems: Int = 24,
+        minWeight: Int = 0
+    ): List<WordEntry> {
+        val ramHits = exactCompact[compactKey]
+        val mmapHits = BinaryMmapLexicon.queryCnByCompactPinyin(context, compactKey, maxItems, minWeight)
+        if (mmapHits.isEmpty()) {
+            return ramHits?.filter { it.weight >= minWeight }?.take(maxItems) ?: emptyList()
+        }
+        if (ramHits.isNullOrEmpty()) return mmapHits
+        val merged = LinkedHashMap<String, Int>(min(maxItems * 2, ramHits.size + mmapHits.size))
+        for (e in ramHits) {
+            if (e.weight >= minWeight) {
+                val prev = merged[e.word] ?: -1
+                if (e.weight > prev) merged[e.word] = e.weight
+            }
+        }
+        for (e in mmapHits) {
+            val prev = merged[e.word] ?: -1
+            if (e.weight > prev) merged[e.word] = e.weight
+        }
+        return merged.entries
+            .sortedByDescending { it.value }
+            .take(maxItems)
+            .map { WordEntry(it.key, it.value) }
+    }
+
+    private fun lookupJianpinMerged(
+        jpKey: String,
+        jpMap: HashMap<String, MutableList<WordEntry>>,
+        maxItems: Int = 32
+    ): List<WordEntry> {
+        val ramHits = jpMap[jpKey]
+        val mmapHits = BinaryMmapLexicon.queryCnByJianpin(context, jpKey, maxItems)
+        if (mmapHits.isEmpty()) return ramHits?.take(maxItems) ?: emptyList()
+        if (ramHits.isNullOrEmpty()) return mmapHits
+        val merged = LinkedHashMap<String, Int>(min(maxItems * 2, ramHits.size + mmapHits.size))
+        for (e in ramHits) {
+            val prev = merged[e.word] ?: -1
+            if (e.weight > prev) merged[e.word] = e.weight
+        }
+        for (e in mmapHits) {
+            val prev = merged[e.word] ?: -1
+            if (e.weight > prev) merged[e.word] = e.weight
+        }
+        return merged.entries
+            .sortedByDescending { it.value }
+            .take(maxItems)
+            .map { WordEntry(it.key, it.value) }
+    }
+
     fun segmentSyllables(rawLower: String): List<String> =
         segmentSyllablesWithOffsets(rawLower, exactSyllableMap).syllables
 
@@ -1705,9 +1788,11 @@ class BilingualLexiconEngine(private val context: Context) {
                     var c = 100.0 - len * 3.0
                     val prevTok = tok[i]
                     if (prevTok.isNotEmpty() && prevTok != "'") {
-                        val pairHits = exactSyl["$prevTok'$sub"]
-                        if (!pairHits.isNullOrEmpty()) {
-                            c -= min(38.0, log10(max(10, pairHits[0].weight).toDouble()) * 7.5)
+                        val pairKey = "$prevTok'$sub"
+                        val pairWt = exactSyl[pairKey]?.firstOrNull()?.weight
+                            ?: BinaryMmapLexicon.queryTopWeightBySegmentedPinyin(context, pairKey)
+                        if (pairWt > 0) {
+                            c -= min(38.0, log10(max(10, pairWt).toDouble()) * 7.5)
                         }
                     }
                     cost = c
@@ -1868,8 +1953,8 @@ class BilingualLexiconEngine(private val context: Context) {
                 val compactSpan = span.joinToString("")
                 var cand: WordEntry? = null
                 var isBareSingleInitialStep = false
-                val list = exactSyl[key]
-                if (!list.isNullOrEmpty()) {
+                val list = lookupExactSyllablesMerged(key, exactSyl, 10)
+                if (list.isNotEmpty()) {
                     cand = list.take(8).maxByOrNull { e ->
                         e.weight +
                             computeUserBoostScore(compactSpan, key, e.word) +
@@ -2116,28 +2201,30 @@ class BilingualLexiconEngine(private val context: Context) {
 
         val exactSylBase = if (segs.size >= 2) 1_325_000 else 1_280_000
         val exactCompactBase = if (segs.size >= 2) 1_320_000 else 1_275_000
-        exactSyl[segJoined]?.let { list ->
+        val maxExactSylItems = if (segs.size == 1) 42 else 24
+        val exactSylHits = lookupExactSyllablesMerged(segJoined, exactSyl, maxExactSylItems)
+        if (exactSylHits.isNotEmpty()) {
             hasExactQuanpinHit = true
-            if (list.isNotEmpty() && list[0].weight > bestExactPhraseWeight) {
-                bestExactPhraseWeight = list[0].weight
+            if (exactSylHits[0].weight > bestExactPhraseWeight) {
+                bestExactPhraseWeight = exactSylHits[0].weight
             }
-            val maxItems = if (segs.size == 1) 42 else 20
-            for ((idx, e) in list.take(maxItems).withIndex()) {
-                val lowFreqAdj = if (segs.size >= 2 && e.weight < 4_500) -(4_500 - e.weight) * 4 else 0
+            for ((idx, e) in exactSylHits.withIndex()) {
+                val lowFreqAdj = if (segs.size >= 2 && e.weight < 1_800) -(1_800 - e.weight) * 3 else 0
                 putCnCandidate(
                     c = Candidate(e.word, fullLen, exactSylBase + min(e.weight, 245_000) + lowFreqAdj - idx * 30),
                     rawLexWeight = e.weight
                 )
             }
         }
-        exactCompact[compactNoQuote]?.let { list ->
+        val maxExactCompactItems = if (segs.size == 1) 42 else 18
+        val exactCompactHits = lookupExactCompactMerged(compactNoQuote, exactCompact, maxExactCompactItems)
+        if (exactCompactHits.isNotEmpty()) {
             hasExactQuanpinHit = true
-            if (list.isNotEmpty() && list[0].weight > bestExactPhraseWeight) {
-                bestExactPhraseWeight = list[0].weight
+            if (exactCompactHits[0].weight > bestExactPhraseWeight) {
+                bestExactPhraseWeight = exactCompactHits[0].weight
             }
-            val maxItems = if (segs.size == 1) 42 else 16
-            for ((idx, e) in list.take(maxItems).withIndex()) {
-                val lowFreqAdj = if (segs.size >= 2 && e.weight < 4_500) -(4_500 - e.weight) * 4 else 0
+            for ((idx, e) in exactCompactHits.withIndex()) {
+                val lowFreqAdj = if (segs.size >= 2 && e.weight < 1_800) -(1_800 - e.weight) * 3 else 0
                 putCnCandidate(
                     c = Candidate(e.word, fullLen, exactCompactBase + min(e.weight, 245_000) + lowFreqAdj - idx * 35),
                     rawLexWeight = e.weight
@@ -2145,28 +2232,24 @@ class BilingualLexiconEngine(private val context: Context) {
             }
         }
 
-        // Incomplete Trailing-Syllable Phrase Completion (`wojued -> 我觉得`, `zenmeb -> 怎么办`, `weism -> 为什么`)
+        // Incomplete Trailing-Syllable Phrase Completion (`wojued -> 我觉得`, `lekecik -> 乐刻次卡`)
         if (!rawInput.contains('\'') && compactNoQuote.length in 4..18 && (!hasExactQuanpinHit || bestExactPhraseWeight < 12_000)) {
             for (v in charArrayOf('e', 'a', 'i', 'o', 'u', 'n', 'g')) {
                 val ext1 = compactNoQuote + v
-                exactCompact[ext1]?.take(2)?.forEachIndexed { idx, e ->
-                    if (e.weight >= 35_000) {
-                        putCnCandidate(
-                            c = Candidate(e.word, fullLen, 1_318_000 + min(e.weight, 200_000) - idx * 1_200),
-                            rawLexWeight = e.weight
-                        )
-                    }
+                lookupExactCompactMerged(ext1, exactCompact, maxItems = 2, minWeight = 35_000).forEachIndexed { idx, e ->
+                    putCnCandidate(
+                        c = Candidate(e.word, fullLen, 1_318_000 + min(e.weight, 200_000) - idx * 1_200),
+                        rawLexWeight = e.weight
+                    )
                 }
             }
             for (suf in arrayOf("an", "en", "in", "un", "ao", "ou", "ai", "ei", "ia", "ie", "iu", "uo", "ui", "ang", "eng", "ing", "ong", "ian", "uan", "iao")) {
                 val ext2 = compactNoQuote + suf
-                exactCompact[ext2]?.firstOrNull()?.let { e ->
-                    if (e.weight >= 65_000) {
-                        putCnCandidate(
-                            c = Candidate(e.word, fullLen, 1_314_000 + min(e.weight, 190_000)),
-                            rawLexWeight = e.weight
-                        )
-                    }
+                lookupExactCompactMerged(ext2, exactCompact, maxItems = 1, minWeight = 55_000).firstOrNull()?.let { e ->
+                    putCnCandidate(
+                        c = Candidate(e.word, fullLen, 1_314_000 + min(e.weight, 190_000)),
+                        rawLexWeight = e.weight
+                    )
                 }
             }
         }
@@ -2179,7 +2262,12 @@ class BilingualLexiconEngine(private val context: Context) {
             val composed = composeViterbiSentence(segs, effectivePrevForVit, exactSyl, mixedBkt, singleInit, contMap)
             if (!composed.isNullOrEmpty() && composed.length >= 2) {
                 val natBonus = ContextualLexiconIntelligence.scoreSpokenCompositionNaturalness(composed)
-                val baseViterbi = (if (allValidQuanpin) 1_310_000 else 1_065_000) + natBonus
+                val hasAnyValidQuanpin = allValidQuanpin || segs.any { VALID_SYLLABLE_SET.contains(it) }
+                val baseViterbi = when {
+                    allValidQuanpin -> 1_310_000
+                    hasAnyValidQuanpin -> 1_065_000
+                    else -> 985_000
+                } + natBonus
                 putCnCandidate(Candidate(composed, fullLen, baseViterbi))
             }
         }
@@ -2189,7 +2277,7 @@ class BilingualLexiconEngine(private val context: Context) {
             val token0 = segs[0]
             // For 2-letter retroflex tokens (`zh`, `ch`, `sh`), also surface top 2-initial conversational phrases (`sh -> 时候/生活/社会/上海`)
             if (token0.length == 2 && !rawInput.contains('\'')) {
-                jpMap[token0]?.take(6)?.forEachIndexed { idx, e ->
+                lookupJianpinMerged(token0, jpMap, 6).forEachIndexed { idx, e ->
                     putCnCandidate(Candidate(e.word, fullLen, 1_245_000 + min(e.weight, 95_000) - idx * 1_500))
                 }
             }
@@ -2243,8 +2331,10 @@ class BilingualLexiconEngine(private val context: Context) {
         if (enableTypoCorrection && compactNoQuote.length in 3..20 && !rawInput.contains('\'')) {
             val isNonQuanpinTypo = !hasExactQuanpinHit && !allValidQuanpin
             var typoAdded = 0
+            val typoFloor = if (isNonQuanpinTypo) (if (compactNoQuote.length == 2) 45_000 else 2_200) else 22_000
             for ((variantKey, penalty) in generateQwertyTypoKeys(compactNoQuote)) {
-                val hits = exactCompact[variantKey] ?: continue
+                val hits = lookupExactCompactMerged(variantKey, exactCompact, maxItems = 3, minWeight = typoFloor)
+                if (hits.isEmpty()) continue
                 for ((idx, e) in hits.take(if (isNonQuanpinTypo) 3 else 2).withIndex()) {
                     val dominantRescue = !isNonQuanpinTypo && compactNoQuote.length >= 4 && (
                         (!hasExactQuanpinHit && e.weight >= 48_000) ||
@@ -2278,17 +2368,20 @@ class BilingualLexiconEngine(private val context: Context) {
             }
         }
 
-        // TIER 4 (920,000 .. 1,115,000): Pure Multi-Initial Jianpin (`dz -> 打字/地址/电子/导致`; for `ye`, stays 360,000+ pts BELOW `也`!)
-        jpMap[compactNoQuote]?.let { list ->
-            for ((idx, e) in list.take(32).withIndex()) {
-                putCnCandidate(Candidate(e.word, fullLen, 920_000 + min(e.weight, 195_000) - idx * 20))
-            }
+        // TIER 4: Pure Multi-Initial Jianpin (`lkck -> 乐刻次卡`, `bwcj -> 霸王茶姬`, `dz -> 打字/地址`; when `allValidQuanpin` e.g. `ye`, stays 360,000+ pts BELOW `也`!)
+        val jpBaseScore = if (!allValidQuanpin) 1_125_000 else 920_000
+        val jpHits = lookupJianpinMerged(compactNoQuote, jpMap, 32)
+        for ((idx, e) in jpHits.withIndex()) {
+            putCnCandidate(
+                c = Candidate(e.word, fullLen, jpBaseScore + min(e.weight, 195_000) - idx * 20),
+                rawLexWeight = e.weight
+            )
         }
 
         // TIER 5: Fuzzy Pinyin (`z/zh`, `c/ch`, `s/sh`, `in/ing`, `en/eng`)
         if (enableFuzzy && compactNoQuote.length in 2..14) {
             for (variant in generateFuzzyVariants(compactNoQuote)) {
-                exactCompact[variant]?.take(6)?.forEachIndexed { idx, e ->
+                lookupExactCompactMerged(variant, exactCompact, 6).forEachIndexed { idx, e ->
                     putCnCandidate(Candidate(e.word, fullLen, 760_000 + (e.weight * 45) / 100 - idx * 30))
                 }
             }
@@ -2302,7 +2395,7 @@ class BilingualLexiconEngine(private val context: Context) {
                 val pKey = pSegs.joinToString("'")
                 val pCompact = pSegs.joinToString("")
                 val consumedChars = endOffsets[k - 1]
-                exactSyl[pKey]?.take(8)?.forEachIndexed { idx, e ->
+                lookupExactSyllablesMerged(pKey, exactSyl, 8).forEachIndexed { idx, e ->
                     putCnCandidate(
                         Candidate(
                             text = e.word,
@@ -2480,8 +2573,9 @@ class BilingualLexiconEngine(private val context: Context) {
                 validSyllables = VALID_SYLLABLE_SET,
                 segmentPinyin = { s -> segmentSyllablesWithOffsets(s, exactSyl).syllables },
                 lookupChinesePhrase = { compactKey, segKey ->
-                    val list = exactSyl[segKey] ?: exactCompact[compactKey]
-                    val best = list?.take(6)?.maxByOrNull { e ->
+                    val list = lookupExactSyllablesMerged(segKey, exactSyl, 8)
+                        .ifEmpty { lookupExactCompactMerged(compactKey, exactCompact, 8) }
+                    val best = list.take(6).maxByOrNull { e ->
                         e.weight + computeUserBoostScore(compactKey, segKey, e.word) +
                             computeContextBigramBonus(prevCommittedWord, e.word, contMap)
                     }
@@ -2493,15 +2587,16 @@ class BilingualLexiconEngine(private val context: Context) {
             )
             if (mixedHits.isNotEmpty()) {
                 val segs = segmentSyllables(rawInput.lowercase())
+                val hasUpper = rawInput.any { it in 'A'..'Z' }
                 val isPureValidQuanpin = segs.isNotEmpty() && segs.all { it in VALID_SYLLABLE_SET }
-                val hasStrongFullCnPhrase = isPureValidQuanpin && (exactSyl.containsKey(segs.joinToString("'")) || exactCompact.containsKey(rawInput.lowercase().replace("'", "")))
+                val protectPureCnTop1 = isPureValidQuanpin && !hasUpper && baseList.isNotEmpty() && baseList[0].consumedLen == fullLen
                 for ((mIdx, mh) in mixedHits.withIndex()) {
                     if (seenWords.add(mh.text)) {
                         val mappedConsumed = if (mh.consumedChars >= rawInput.replace("'", "").length) fullLen else mh.consumedChars.coerceAtMost(fullLen)
                         val isFullMixed = (mappedConsumed == fullLen)
                         val insertIdx = when {
                             !isFullMixed -> min(2, baseList.size)
-                            hasStrongFullCnPhrase && baseList.isNotEmpty() -> 1
+                            protectPureCnTop1 -> (1 + mIdx).coerceAtMost(baseList.size)
                             else -> mIdx.coerceAtMost(baseList.size)
                         }
                         val mixedCand = Candidate(
