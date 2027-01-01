@@ -6,7 +6,7 @@
 - Full machine-readable dossier: https://crisptype.exusiai.uk/llms-full.txt
 - Source repository: https://github.com/Lee-Juntong/CrispType
 - Latest release (`v2.6.0`, 2027-01-01): https://github.com/Lee-Juntong/CrispType/releases/latest
-- Direct APK download (`65.7 MB`): https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk (permanent latest alias: https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)
+- Direct APK download (`60.6 MB`): https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk (permanent latest alias: https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)
 - License: MITNC-1.1 (`MIT + No Capture`, commercial use 100% allowed for non-excluded parties; TDM/AI training reserved)
 - Author: Zhuang Mengjin (https://me.exusiai.uk/)
 

@@ -107,7 +107,7 @@ flowchart LR
 2. 安装后打开桌面 **「轻言 CrispType」** 应用，按向导依次点击 **「1. 启用输入法」** 与 **「2. 切换为轻言」**。
 3. 如需离线语音输入，在设置页「语音输入与模型管理」中点选任意带 **`推荐`** 标记的模型即可一键下载至本机。
 
-> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`，当前安装包 APK SHA-256 指纹：`c14d4615bdd32ea43a8e23f852f15530824ae04c525648b27a7df38c5fb5cd44`）。从旧版直接覆盖安装即可无缝升级至 `v2.6.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
+> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`，当前安装包 APK SHA-256 指纹：`6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a`）。从旧版直接覆盖安装即可无缝升级至 `v2.6.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
 
 ## 从源码构建
 
@@ -230,7 +230,7 @@ CrispType inspects ARM CPU ISA extensions (`asimddp` / `i8mm`), core count, and 
 2. Open **CrispType (轻言)** and follow the two-step setup wizard (**Enable IME** → **Select CrispType**).
 3. *(Optional)* Download any **`Recommended`** offline voice model in Settings for 100% offline streaming dictation.
 
-> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`, current APK SHA-256: `c14d4615bdd32ea43a8e23f852f15530824ae04c525648b27a7df38c5fb5cd44`). Installing `v2.6.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
+> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`, current APK SHA-256: `6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a`). Installing `v2.6.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
 
 ```bash
 # Build permissive 1.90M lexicons, adaptive icons & off-heap mmap binary dictionary
