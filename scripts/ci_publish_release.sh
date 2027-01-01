@@ -67,7 +67,9 @@ else
     --latest
 fi
 
-# Automatically synchronize README.md and website/* with the newly published release on main
+# Automatically synchronize README.md and website/* with the newly published release on main.
+# IMPORTANT: Do NOT include "[skip ci]" in this commit message because Cloudflare Pages skips
+# deployments on "[skip ci]" commits, whereas GITHUB_TOKEN pushes already do not re-trigger GitHub Actions!
 eval "$(python3 - << 'PYEOF'
 import pathlib, struct
 p = pathlib.Path("app/src/main/assets/crisptype_mmap.bin")
@@ -92,12 +94,13 @@ if [ -f "scripts/ci_sync_docs_and_website.py" ]; then
   git fetch origin main
   git checkout -f -B main_sync origin/main
   if [ ! -f "scripts/ci_sync_docs_and_website.py" ]; then
-    cp -f "/tmp/ci_sync_docs_and_website_bak.py" "scripts/ci_sync_docs_and_website.py"
+    cp -f "/tmp/ci_sync_docs_and_website_bak.py" "scripts/ci_sync_docs_and_website_bak2.py"
+    cp -f "/tmp/ci_sync_docs_and_website_bak2.py" "scripts/ci_sync_docs_and_website.py"
   fi
   python3 scripts/ci_sync_docs_and_website.py
   if ! git diff --quiet -- README.md website/; then
     git add README.md website/
-    git commit -m "chore(release): sync README and website to v${VERSION_NAME} [skip ci]"
+    git commit -m "chore(release): sync README and website to v${VERSION_NAME}"
     git push origin HEAD:main
   else
     echo "README.md and website/ are already synchronized with v${VERSION_NAME}."
