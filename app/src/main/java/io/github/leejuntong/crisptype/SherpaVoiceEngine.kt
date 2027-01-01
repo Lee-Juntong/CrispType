@@ -115,6 +115,7 @@ class SherpaVoiceEngine(private val context: Context) {
 
     @Volatile
     private var lastEmittedPartial: String = ""
+    @Volatile var activeSurroundingContextBefore: String = ""
 
     private val idleUnloadRunnable = Runnable {
         if (!isRecording.get() && !isDecoding.get()) {
@@ -1058,15 +1059,19 @@ class SherpaVoiceEngine(private val context: Context) {
                         timeoutMs = 5200
                     )
                     if (cloudRes.ok && cloudRes.text.isNotEmpty()) {
+                        val chineseLangEnabled = ("zh" in enabledLangs) || ("yue" in enabledLangs)
+                        val hasCjk = cloudRes.text.any { it.code in 0x4E00..0x9FFF }
+                        val shouldStripCloud = prefs.voiceSmartStripTrailingPeriod && chineseLangEnabled && hasCjk && !DisfluencyOptimizer.containsKana(cloudRes.text)
                         var finalCloud = if (prefs.disfluencyCleanEnabled) {
                             DisfluencyOptimizer.cleanTier2(
                                 cloudRes.text,
                                 autoSpaceCnEn = prefs.autoSpaceCnEn,
                                 isStreamingPartial = false,
-                                enabledLangs = enabledLangs
+                                enabledLangs = enabledLangs,
+                                stripTrailingPeriod = shouldStripCloud
                             )
                         } else {
-                            cloudRes.text.trim()
+                            ContextualLexiconIntelligence.formatVoiceFinalPunctuation(cloudRes.text.trim(), shouldStripCloud)
                         }
                         if (prefs.tier3SlmEnabled && finalCloud.isNotEmpty()) {
                             finalCloud = DisfluencyOptimizer.polishTier3WithGuards(
@@ -1074,7 +1079,9 @@ class SherpaVoiceEngine(private val context: Context) {
                                 endpointUrl = prefs.tier3EndpointUrl,
                                 apiKey = prefs.tier3ApiKey,
                                 modelName = prefs.tier3ModelName,
-                                smartSkipShort = prefs.tier3SmartSkipShort
+                                smartSkipShort = prefs.tier3SmartSkipShort,
+                                surroundingContextBefore = activeSurroundingContextBefore,
+                                stripTrailingPeriod = shouldStripCloud
                             )
                         }
                         val cloudAudioMs = (allSamples.size * 1000L / 16000L).coerceAtLeast(600L)
@@ -1136,15 +1143,19 @@ class SherpaVoiceEngine(private val context: Context) {
                     }
                 }
 
+                val chineseLangEnabled = ("zh" in enabledLangs) || ("yue" in enabledLangs)
+                val hasCjk = rawMergedText.any { it.code in 0x4E00..0x9FFF }
+                val shouldStripLocal = prefs.voiceSmartStripTrailingPeriod && chineseLangEnabled && hasCjk && !DisfluencyOptimizer.containsKana(rawMergedText)
                 var finalOut = if (prefs.disfluencyCleanEnabled) {
                     DisfluencyOptimizer.cleanTier2(
                         rawMergedText,
                         autoSpaceCnEn = prefs.autoSpaceCnEn,
                         isStreamingPartial = false,
-                        enabledLangs = enabledLangs
+                        enabledLangs = enabledLangs,
+                        stripTrailingPeriod = shouldStripLocal
                     )
                 } else {
-                    rawMergedText
+                    ContextualLexiconIntelligence.formatVoiceFinalPunctuation(rawMergedText, shouldStripLocal)
                 }
 
                 if (prefs.tier3SlmEnabled && finalOut.isNotEmpty()) {
@@ -1154,7 +1165,9 @@ class SherpaVoiceEngine(private val context: Context) {
                         endpointUrl = prefs.tier3EndpointUrl,
                         apiKey = prefs.tier3ApiKey,
                         modelName = prefs.tier3ModelName,
-                        smartSkipShort = prefs.tier3SmartSkipShort
+                        smartSkipShort = prefs.tier3SmartSkipShort,
+                        surroundingContextBefore = activeSurroundingContextBefore,
+                        stripTrailingPeriod = shouldStripLocal
                     )
                 }
 

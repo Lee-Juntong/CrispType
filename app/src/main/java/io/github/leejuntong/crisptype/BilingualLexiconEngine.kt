@@ -18,7 +18,9 @@ import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 import kotlin.math.ln
 import kotlin.math.log10
@@ -65,21 +67,105 @@ class BilingualLexiconEngine(private val context: Context) {
     private var corpusContinuationMap = HashMap<String, MutableList<WordEntry>>(24576)
     private var charPrimaryPinyin = HashMap<Char, String>(12288)
     private var speechHotwordByPinyin = HashMap<String, MutableList<String>>(512)
+    @Volatile
+    private var knownCjkWordSet: Set<String> = emptySet()
+
+    private val loadingInFlight = AtomicBoolean(false)
+    private val pendingForceReload = AtomicBoolean(false)
+    private val pendingReadyCallbacks = CopyOnWriteArrayList<() -> Unit>()
 
     private var learningSeqCounter: Long = 1L
     private val userWordStats = ConcurrentHashMap<String, UserWordStat>()
     private val userQueryWordStats = ConcurrentHashMap<String, UserWordStat>()
     private val userBigramStats = ConcurrentHashMap<String, ConcurrentHashMap<String, UserWordStat>>()
     private val userCustomPhrases = ConcurrentHashMap<String, CustomPhraseRecord>()
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "CrispType-LexiconLoader").apply { isDaemon = true }
+    }
 
     init {
         activeInstance = WeakReference(this)
+        seedCoreEmergencyLexiconLocked()
+        ContextualLexiconIntelligence.lexiconWordValidator = { term -> isKnownCjkWord(term) }
+    }
+
+    fun isKnownCjkWord(word: String): Boolean {
+        if (word.length !in 2..6) return false
+        return word in knownCjkWordSet
+    }
+
+    private fun seedCoreEmergencyLexiconLocked() {
+        synchronized(lock) {
+            if (exactSyllableMap.isNotEmpty()) return
+            val seedSyl = HashMap<String, MutableList<WordEntry>>(2048)
+            val seedComp = HashMap<String, MutableList<WordEntry>>(2048)
+            val seedInit = HashMap<String, MutableList<WordEntry>>(64)
+            val seedJp = HashMap<String, MutableList<WordEntry>>(1024)
+            val seedMix = HashMap<String, MutableList<SyllableWordEntry>>(512)
+            val seedKnown = HashSet<String>(1024)
+
+            MandarinLexiconCalibration.forEachModernSingleChar { py, wStr, wt ->
+                val entry = WordEntry(wStr, wt)
+                seedSyl.getOrPut(py) { ArrayList(8) }.add(entry)
+                seedComp.getOrPut(py) { ArrayList(8) }.add(entry)
+                val k1 = py.substring(0, 1)
+                val l1 = seedInit.getOrPut(k1) { ArrayList(24) }
+                if (l1.size < 24 && l1.none { it.word == wStr }) l1.add(entry)
+                if (py.startsWith("zh") || py.startsWith("ch") || py.startsWith("sh")) {
+                    val k2 = py.substring(0, 2)
+                    val l2 = seedInit.getOrPut(k2) { ArrayList(24) }
+                    if (l2.size < 24 && l2.none { it.word == wStr }) l2.add(entry)
+                }
+            }
+            for ( list in seedSyl.values ) list.sortByDescending { it.weight }
+            for ( list in seedComp.values ) list.sortByDescending { it.weight }
+            for ( list in seedInit.values ) list.sortByDescending { it.weight }
+
+            val sortedPhrases = MandarinLexiconCalibration.CORE_MANDARIN_PHRASE_WEIGHTS.entries
+                .sortedByDescending { it.value }
+            for ((pair, wt) in sortedPhrases) {
+                val pySeg = pair.first
+                val word = pair.second
+                val syls = pySeg.split('\'').filter { it.isNotEmpty() }
+                if (syls.size < 2) continue
+                seedKnown.add(word)
+                val entry = WordEntry(word, wt)
+                seedSyl.getOrPut(pySeg) { ArrayList(4) }.add(entry)
+                seedComp.getOrPut(pySeg.replace("'", "")) { ArrayList(4) }.add(entry)
+                val jpKey = buildString(syls.size) { for (s in syls) append(s[0]) }
+                val jpList = seedJp.getOrPut(jpKey) { ArrayList(8) }
+                if (jpList.size < 24) jpList.add(entry)
+                val bKey = "${syls[0][0]}${syls[1][0]}"
+                val bList = seedMix.getOrPut(bKey) { ArrayList(24) }
+                if (bList.size < 64) bList.add(SyllableWordEntry(word, wt, syls.toTypedArray()))
+            }
+
+            exactSyllableMap = seedSyl
+            exactCompactMap = seedComp
+            singleInitialMap = seedInit
+            jianpinMap = seedJp
+            mixedInitialBucket = seedMix
+            knownCjkWordSet = seedKnown
+        }
     }
 
     companion object {
         @Volatile
+        private var sharedSingleton: BilingualLexiconEngine? = null
+
+        @Volatile
         private var activeInstance: WeakReference<BilingualLexiconEngine>? = null
+
+        fun getSharedInstance(context: Context): BilingualLexiconEngine {
+            sharedSingleton?.let { return it }
+            synchronized(BilingualLexiconEngine::class.java) {
+                sharedSingleton?.let { return it }
+                val appCtx = context.applicationContext ?: context
+                val created = BilingualLexiconEngine(appCtx)
+                sharedSingleton = created
+                return created
+            }
+        }
 
         private const val OVERLAY_DIR = "lexicons"
         private const val LEGACY_BROKEN_OVERLAY_V1 = "rime_ice_cn.tsv"
@@ -114,7 +200,7 @@ class BilingualLexiconEngine(private val context: Context) {
         )
 
         private val BUILTIN_VOICE_PROPER_HOTWORDS = listOf(
-            "轻言", "能天使", "阿噗噜派", "DeepSeek", "Gemini", "Claude", "ChatGPT", "豆包", "通义千问", "千问",
+            "轻言", "能天使", "阿噗噜派", "Neon", "Astra", "Opus", "Sonnet", "Carbon", "OpenCode", "Windsurf", "MiniCPM", "MNN", "DeepSeek", "Gemini", "Claude", "ChatGPT", "豆包", "通义千问", "千问",
             "硅基流动", "阿里云百炼", "智谱清言", "月之暗面", "文心一言", "智能体", "具身智能",
             "思维链", "提示词", "多模态", "算力", "原生鸿蒙", "三折叠", "高阶智驾", "无图智驾",
             "固态电池", "低空经济", "宇树科技", "人形机器人", "黑神话悟空", "胖东来", "霸王茶姬",
@@ -1162,51 +1248,73 @@ class BilingualLexiconEngine(private val context: Context) {
         reloadAsync()
     }
 
-    fun loadAsync(onReady: (() -> Unit)? = null) {
-        if (isLoaded) {
+    fun isHealthyFullLexiconLoaded(): Boolean {
+        if (!isLoaded) return false
+        synchronized(lock) {
+            return exactSyllableMap.size >= 8_000 && enExactMap.size >= 5_000
+        }
+    }
+
+    fun ensureHealthyOrReloadAsync(onReady: (() -> Unit)? = null) {
+        if (isHealthyFullLexiconLoaded()) {
             onReady?.invoke()
             return
         }
-        ioExecutor.execute {
-            try {
-                purgeLegacyBrokenOverlays(context)
-                loadUserLearningInternal()
-                loadLexiconsInternal()
-                applyCustomPhrasesToMaps()
-                isLoaded = true
-                onReady?.invoke()
-            } catch (_: Throwable) {
-                isLoaded = true
-            }
+        triggerFullLoadInternal(forceReload = false, reloadUserLearning = !isLoaded, onReady = onReady)
+    }
+
+    fun loadAsync(onReady: (() -> Unit)? = null) {
+        if (isHealthyFullLexiconLoaded()) {
+            onReady?.invoke()
+            return
         }
+        triggerFullLoadInternal(forceReload = false, reloadUserLearning = true, onReady = onReady)
     }
 
     fun reloadAllWithUserLearningAsync(onReady: (() -> Unit)? = null) {
-        ioExecutor.execute {
-            try {
-                userWordStats.clear()
-                userQueryWordStats.clear()
-                userBigramStats.clear()
-                userCustomPhrases.clear()
-                loadUserLearningInternal()
-                loadLexiconsInternal()
-                applyCustomPhrasesToMaps()
-                isLoaded = true
-                onReady?.invoke()
-            } catch (_: Throwable) {
-            }
-        }
+        userWordStats.clear()
+        userQueryWordStats.clear()
+        userBigramStats.clear()
+        userCustomPhrases.clear()
+        triggerFullLoadInternal(forceReload = true, reloadUserLearning = true, onReady = onReady)
     }
 
     fun reloadAsync(onReady: (() -> Unit)? = null) {
+        triggerFullLoadInternal(forceReload = true, reloadUserLearning = false, onReady = onReady)
+    }
+
+    private fun triggerFullLoadInternal(
+        forceReload: Boolean,
+        reloadUserLearning: Boolean,
+        onReady: (() -> Unit)?
+    ) {
+        if (onReady != null) pendingReadyCallbacks.add(onReady)
+        if (forceReload) pendingForceReload.set(true)
+        if (!loadingInFlight.compareAndSet(false, true)) return
+
         ioExecutor.execute {
             try {
-                purgeLegacyBrokenOverlays(context)
-                loadLexiconsInternal()
-                applyCustomPhrasesToMaps()
-                isLoaded = true
-                onReady?.invoke()
+                do {
+                    pendingForceReload.set(false)
+                    purgeLegacyBrokenOverlays(context)
+                    if (reloadUserLearning || !isLoaded) {
+                        loadUserLearningInternal()
+                    }
+                    loadLexiconsInternal()
+                    applyCustomPhrasesToMaps()
+                    isLoaded = isHealthyFullLexiconLoaded() || synchronized(lock) { exactSyllableMap.isNotEmpty() }
+                } while (pendingForceReload.get())
             } catch (_: Throwable) {
+                synchronized(lock) {
+                    if (exactSyllableMap.isEmpty()) seedCoreEmergencyLexiconLocked()
+                }
+            } finally {
+                loadingInFlight.set(false)
+                val callbacks = ArrayList<() -> Unit>(pendingReadyCallbacks)
+                pendingReadyCallbacks.removeAll(callbacks.toSet())
+                for (cb in callbacks) {
+                    runCatching { cb.invoke() }
+                }
             }
         }
     }
@@ -1249,7 +1357,8 @@ class BilingualLexiconEngine(private val context: Context) {
                     pySegmented = pySeg,
                     word = word,
                     rawWeight = wt,
-                    isOnlineHotwordFeed = false
+                    isOnlineHotwordFeed = false,
+                    isPrecalibratedMmap = true
                 ) ?: return@readPackedLexiconsIfPresent
                 val k = pySeg to word
                 val prev = mergedCn[k] ?: -1
@@ -1325,7 +1434,11 @@ class BilingualLexiconEngine(private val context: Context) {
             }
         }
 
-        val sortedCn = mergedCn.entries.sortedByDescending { it.value }
+        val sortedCn = ArrayList<Pair<Pair<String, String>, Int>>(mergedCn.size)
+        for (e in mergedCn.entries) sortedCn.add(e.key to e.value)
+        mergedCn.clear()
+        sortedCn.sortByDescending { it.second }
+        val newKnownWords = HashSet<String>(180_000)
 
         val newExactSyl = HashMap<String, MutableList<WordEntry>>(163840)
         val newExactCompact = HashMap<String, MutableList<WordEntry>>(163840)
@@ -1340,6 +1453,7 @@ class BilingualLexiconEngine(private val context: Context) {
         for ((pair, weight) in sortedCn) {
             val pySegmented = pair.first
             val word = pair.second
+            if (word.length in 2..6) newKnownWords.add(word)
             val entry = WordEntry(word, weight)
 
             newExactSyl.getOrPut(pySegmented) { ArrayList(2) }.add(entry)
@@ -1463,6 +1577,7 @@ class BilingualLexiconEngine(private val context: Context) {
             corpusContinuationMap = newContMap
             charPrimaryPinyin = flatCharPy
             speechHotwordByPinyin = newSpeechHotByPy
+            knownCjkWordSet = newKnownWords
         }
     }
 
@@ -1796,21 +1911,44 @@ class BilingualLexiconEngine(private val context: Context) {
                         }
                     }
                 } else if (cand == null && len == 1 && !VALID_SYLLABLE_SET.contains(span[0])) {
-                    cand = singleInit[span[0]]?.firstOrNull()
+                    val tok = span[0]
+                    cand = singleInit[tok]?.firstOrNull()
+                    if (cand == null && tok.length >= 2 && i + 1 == m) {
+                        var bestPrefEntry: WordEntry? = null
+                        for (vs in VALID_SYLLABLES) {
+                            if (vs.startsWith(tok)) {
+                                val topE = exactSyl[vs]?.firstOrNull()
+                                if (topE != null && (bestPrefEntry == null || topE.weight > bestPrefEntry.weight)) {
+                                    bestPrefEntry = topE
+                                }
+                            }
+                        }
+                        cand = bestPrefEntry
+                    }
                     isBareSingleInitialStep = (cand != null)
                 }
 
                 if (cand != null) {
+                    val isTrailingStep = (i + len == m)
                     val uBoost = if (isBareSingleInitialStep) 0 else computeUserBoostScore(compactSpan, key, cand.word)
-                    val ctxBonus = if (isBareSingleInitialStep) 0 else computeContextBigramBonus(leftContextWord, cand.word, contMap)
+                    val ctxBonus = computeContextBigramBonus(leftContextWord, cand.word, contMap, cand.weight)
+                    val spokenNat = if (len >= 2) ContextualLexiconIntelligence.scoreSpokenCompositionNaturalness(cand.word) else 0
                     val effectiveWt = if (isBareSingleInitialStep) {
-                        max(cand.weight / 4, 500)
+                        max(cand.weight / 2 + ctxBonus / 2, 650)
                     } else {
-                        cand.weight + uBoost + ctxBonus
+                        cand.weight + uBoost + ctxBonus + spokenNat
                     }
-                    val bigramLogBonus = if (ctxBonus >= 70_000) 1.55 else 0.0
-                    val singleInitPenalty = if (isBareSingleInitialStep) -4.20 else 0.0
-                    val stepLogProb = ln(max(effectiveWt, 10).toDouble() / normMass) + (len - 1) * 1.48 + bigramLogBonus + singleInitPenalty
+                    val bigramLogBonus = when {
+                        ctxBonus >= 70_000 -> 1.65
+                        ctxBonus >= 45_000 -> 0.95
+                        else -> 0.0
+                    }
+                    val singleInitPenalty = when {
+                        !isBareSingleInitialStep -> 0.0
+                        isTrailingStep -> -1.15
+                        else -> -3.40
+                    }
+                    val stepLogProb = ln(max(effectiveWt, 10).toDouble() / normMass) + (len - 1) * 1.52 + bigramLogBonus + singleInitPenalty
                     if (bestScore[i] + stepLogProb > bestScore[i + len]) {
                         bestScore[i + len] = bestScore[i] + stepLogProb
                         bestPrev[i + len] = i
@@ -1837,7 +1975,7 @@ class BilingualLexiconEngine(private val context: Context) {
      */
     private fun generateQwertyTypoKeys(compact: String): List<Pair<String, Int>> {
         val len = compact.length
-        if (len !in 3..12) return emptyList()
+        if (len !in 2..20) return emptyList()
         val variants = LinkedHashMap<String, Int>(64)
 
         fun addVar(v: String, penalty: Int) {
@@ -1903,6 +2041,7 @@ class BilingualLexiconEngine(private val context: Context) {
         enableFuzzy: Boolean,
         enableTypoCorrection: Boolean = true,
         prevCommittedWord: String? = null,
+        editorContext: ContextualLexiconIntelligence.EditorContextSnapshot = ContextualLexiconIntelligence.EditorContextSnapshot.EMPTY,
         limit: Int = 48
     ): List<Candidate> {
         val lowerClean = rawInput.lowercase().filter { it in 'a'..'z' || it == '\'' }
@@ -1940,17 +2079,30 @@ class BilingualLexiconEngine(private val context: Context) {
             rawLexWeight: Int = 20_000
         ) {
             if (c.text.isEmpty() || c.text.all { it.code < 128 }) return
+            val effectivePrev = if (editorContext.leftCjkTail.isNotEmpty()) {
+                editorContext.leftCjkTail.takeLast(2)
+            } else prevCommittedWord
             val uBoost = computeUserBoostScore(queryCompactKey, querySegKey, c.text)
             val ctxBoost = if (applyContextBigram) {
-                computeContextBigramBonus(prevCommittedWord, c.text, contMap, rawLexWeight)
+                computeContextBigramBonus(effectivePrev, c.text, contMap, rawLexWeight)
             } else 0
+            val editorBoost = if (applyContextBigram && editorContext.hasUsableContext) {
+                ContextualLexiconIntelligence.scoreCandidateInContext(
+                    word = c.text,
+                    snapshot = editorContext,
+                    fallbackPrevWord = prevCommittedWord,
+                    staticBigramLookup = { w1, w2 -> BinaryMmapLexicon.queryStaticBigramBonus(context, w1, w2) },
+                    includeLeftStaticBigram = false
+                )
+            } else 0
+            val totalCtx = ctxBoost + editorBoost
             val finalScore = if (c.consumedLen < fullLen) {
                 // Strict Full-Span Precedence (v2.2.0+): partial 1-char prefix fallbacks (`d -> 的` on `dz`)
                 // never jump ahead of full-span multi-initial words (`>= 920,000`), even with heavy user history!
-                val scaledPartialBoost = min(48_000, (uBoost + ctxBoost) / 8)
+                val scaledPartialBoost = min(56_000, (uBoost + totalCtx) / 6)
                 min(760_000, c.score + scaledPartialBoost)
             } else {
-                c.score + uBoost + ctxBoost
+                c.score + uBoost + totalCtx
             }
             val boosted = c.copy(score = finalScore, isEnglish = false)
             val prev = seen[boosted.text]
@@ -1960,39 +2112,74 @@ class BilingualLexiconEngine(private val context: Context) {
         }
 
         var hasExactQuanpinHit = false
+        var bestExactPhraseWeight = 0
 
-        // TIER 1 (1,280,000 .. 1,570,000): Exact Complete Quanpin Words & Single Characters (`ye -> 也` Guaranteed #1!)
-        // Multi-syllable real dictionary words start at 1,325,000 so genuine phrases always beat 1+1 Viterbi stitches (1,310,000).
         val exactSylBase = if (segs.size >= 2) 1_325_000 else 1_280_000
         val exactCompactBase = if (segs.size >= 2) 1_320_000 else 1_275_000
         exactSyl[segJoined]?.let { list ->
             hasExactQuanpinHit = true
+            if (list.isNotEmpty() && list[0].weight > bestExactPhraseWeight) {
+                bestExactPhraseWeight = list[0].weight
+            }
             val maxItems = if (segs.size == 1) 42 else 20
             for ((idx, e) in list.take(maxItems).withIndex()) {
+                val lowFreqAdj = if (segs.size >= 2 && e.weight < 4_500) -(4_500 - e.weight) * 4 else 0
                 putCnCandidate(
-                    c = Candidate(e.word, fullLen, exactSylBase + min(e.weight, 245_000) - idx * 30),
+                    c = Candidate(e.word, fullLen, exactSylBase + min(e.weight, 245_000) + lowFreqAdj - idx * 30),
                     rawLexWeight = e.weight
                 )
             }
         }
         exactCompact[compactNoQuote]?.let { list ->
             hasExactQuanpinHit = true
+            if (list.isNotEmpty() && list[0].weight > bestExactPhraseWeight) {
+                bestExactPhraseWeight = list[0].weight
+            }
             val maxItems = if (segs.size == 1) 42 else 16
             for ((idx, e) in list.take(maxItems).withIndex()) {
+                val lowFreqAdj = if (segs.size >= 2 && e.weight < 4_500) -(4_500 - e.weight) * 4 else 0
                 putCnCandidate(
-                    c = Candidate(e.word, fullLen, exactCompactBase + min(e.weight, 245_000) - idx * 35),
+                    c = Candidate(e.word, fullLen, exactCompactBase + min(e.weight, 245_000) + lowFreqAdj - idx * 35),
                     rawLexWeight = e.weight
                 )
             }
         }
 
+        // Incomplete Trailing-Syllable Phrase Completion (`wojued -> 我觉得`, `zenmeb -> 怎么办`, `weism -> 为什么`)
+        if (!rawInput.contains('\'') && compactNoQuote.length in 4..18 && (!hasExactQuanpinHit || bestExactPhraseWeight < 12_000)) {
+            for (v in charArrayOf('e', 'a', 'i', 'o', 'u', 'n', 'g')) {
+                val ext1 = compactNoQuote + v
+                exactCompact[ext1]?.take(2)?.forEachIndexed { idx, e ->
+                    if (e.weight >= 35_000) {
+                        putCnCandidate(
+                            c = Candidate(e.word, fullLen, 1_318_000 + min(e.weight, 200_000) - idx * 1_200),
+                            rawLexWeight = e.weight
+                        )
+                    }
+                }
+            }
+            for (suf in arrayOf("an", "en", "in", "un", "ao", "ou", "ai", "ei", "ia", "ie", "iu", "uo", "ui", "ang", "eng", "ing", "ong", "ian", "uan", "iao")) {
+                val ext2 = compactNoQuote + suf
+                exactCompact[ext2]?.firstOrNull()?.let { e ->
+                    if (e.weight >= 65_000) {
+                        putCnCandidate(
+                            c = Candidate(e.word, fullLen, 1_314_000 + min(e.weight, 190_000)),
+                            rawLexWeight = e.weight
+                        )
+                    }
+                }
+            }
+        }
+
         // TIER 1B: Context-Aware Bigram Viterbi Multi-Syllable Sentence Composition
-        // Restricted on `!allValidQuanpin` to `segs.size >= 3` (`wsm -> 为什么`, `bzd -> 不知道`) so 2-initial Jianpin (`dz`)
-        // ranks genuine 2-character phrases cleanly without 1+1 stitched character artifacts.
+        val effectivePrevForVit = if (editorContext.leftCjkTail.isNotEmpty()) {
+            editorContext.leftCjkTail.takeLast(2)
+        } else prevCommittedWord
         if (segs.size >= 2 && (allValidQuanpin || segs.size >= 3)) {
-            val composed = composeViterbiSentence(segs, prevCommittedWord, exactSyl, mixedBkt, singleInit, contMap)
+            val composed = composeViterbiSentence(segs, effectivePrevForVit, exactSyl, mixedBkt, singleInit, contMap)
             if (!composed.isNullOrEmpty() && composed.length >= 2) {
-                val baseViterbi = if (allValidQuanpin) 1_310_000 else 1_045_000
+                val natBonus = ContextualLexiconIntelligence.scoreSpokenCompositionNaturalness(composed)
+                val baseViterbi = (if (allValidQuanpin) 1_310_000 else 1_065_000) + natBonus
                 putCnCandidate(Candidate(composed, fullLen, baseViterbi))
             }
         }
@@ -2052,28 +2239,42 @@ class BilingualLexiconEngine(private val context: Context) {
             }
         }
 
-        // TIER 3: 26-Key QWERTY Fat-Finger & Transposition Smart Typo Correction (`nihso / nhiao -> 你好`, `jintisn -> 今天`)
-        if (enableTypoCorrection && compactNoQuote.length in 3..12 && !rawInput.contains('\'')) {
-            val isLikelyTypo = !hasExactQuanpinHit && !allValidQuanpin
-            val minRequiredWeight = if (isLikelyTypo) 2_200 else 18_000
-            val typoBaseScore = if (isLikelyTypo) 1_160_000 else 960_000
+        // TIER 3: 26-Key QWERTY Fat-Finger & Valid-Quanpin Frequency-Ratio Rescue (`keyu -> 可以`, `shutu -> 输入`, `zhudao -> 知道`, `shenne -> 什么`)
+        if (enableTypoCorrection && compactNoQuote.length in 3..20 && !rawInput.contains('\'')) {
+            val isNonQuanpinTypo = !hasExactQuanpinHit && !allValidQuanpin
             var typoAdded = 0
             for ((variantKey, penalty) in generateQwertyTypoKeys(compactNoQuote)) {
                 val hits = exactCompact[variantKey] ?: continue
-                for ((idx, e) in hits.take(if (isLikelyTypo) 3 else 1).withIndex()) {
+                for ((idx, e) in hits.take(if (isNonQuanpinTypo) 3 else 2).withIndex()) {
+                    val dominantRescue = !isNonQuanpinTypo && compactNoQuote.length >= 4 && (
+                        (!hasExactQuanpinHit && e.weight >= 48_000) ||
+                        (bestExactPhraseWeight < 14_000 && e.weight >= max(52_000, bestExactPhraseWeight * 8)) ||
+                        (bestExactPhraseWeight in 14_000..64_999 && e.weight >= max(85_000, bestExactPhraseWeight * 4))
+                    )
+                    val minRequiredWeight = when {
+                        isNonQuanpinTypo -> if (compactNoQuote.length == 2) 45_000 else 2_200
+                        dominantRescue -> 48_000
+                        else -> 22_000
+                    }
                     if (e.weight >= minRequiredWeight) {
+                        val typoBaseScore = when {
+                            dominantRescue -> 1_328_000
+                            isNonQuanpinTypo -> 1_210_000
+                            else -> 1_060_000
+                        }
                         putCnCandidate(
                             Candidate(
                                 text = e.word,
                                 consumedLen = fullLen,
                                 score = typoBaseScore + min(e.weight, 220_000) - penalty - idx * 2_000,
                                 isTypoCorrected = true
-                            )
+                            ),
+                            rawLexWeight = e.weight
                         )
                         typoAdded++
                     }
                 }
-                if (typoAdded >= 8) break
+                if (typoAdded >= 12) break
             }
         }
 
@@ -2142,7 +2343,22 @@ class BilingualLexiconEngine(private val context: Context) {
             }
         }
 
-        return seen.values.sortedByDescending { it.score }.take(limit)
+        val sortedAll = seen.values.sortedByDescending { it.score }.toMutableList()
+        if (segs.size >= 3 && sortedAll.size >= 3 && sortedAll[0].consumedLen == fullLen) {
+            var bestPrefixIdx = -1
+            for (idx in 1 until sortedAll.size) {
+                val cand = sortedAll[idx]
+                if (cand.consumedLen in 2 until fullLen && cand.text.length in 2..4) {
+                    bestPrefixIdx = idx
+                    break
+                }
+            }
+            if (bestPrefixIdx > 1) {
+                val promoted = sortedAll.removeAt(bestPrefixIdx)
+                sortedAll.add(1, promoted)
+            }
+        }
+        return sortedAll.take(limit)
     }
 
     fun formatChinesePreedit(
@@ -2174,6 +2390,7 @@ class BilingualLexiconEngine(private val context: Context) {
         enableFuzzy: Boolean,
         enableTypoCorrection: Boolean = true,
         prevCommittedWord: String? = null,
+        editorContext: ContextualLexiconIntelligence.EditorContextSnapshot = ContextualLexiconIntelligence.EditorContextSnapshot.EMPTY,
         limit: Int = 48
     ): List<Candidate> {
         if (rawInput.isBlank()) return emptyList()
@@ -2213,6 +2430,7 @@ class BilingualLexiconEngine(private val context: Context) {
                         enableFuzzy = enableFuzzy,
                         enableTypoCorrection = false,
                         prevCommittedWord = prevCommittedWord,
+                        editorContext = editorContext,
                         limit = 28
                     )
                     for (sc in subCands) {
@@ -2240,13 +2458,13 @@ class BilingualLexiconEngine(private val context: Context) {
         }
 
         if (!decodedViaShuangpin) {
-            for (c in queryChineseOnly(rawInput, enableFuzzy, enableTypoCorrection, prevCommittedWord, limit)) {
+            for (c in queryChineseOnly(rawInput, enableFuzzy, enableTypoCorrection, prevCommittedWord, editorContext, limit)) {
                 addBase(c)
             }
         }
 
         // Single-Buffer Chinese + English Mixed Viterbi Lattice (`wozaiyonggithubxiedaima` -> `我在用GitHub写代码`)
-        if (enableMixedCnEn && rawInput.length in 5..36 && rawInput.all { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' }) {
+        if (enableMixedCnEn && !decodedViaShuangpin && rawInput.length in 5..56 && rawInput.all { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' }) {
             val exactSyl: HashMap<String, MutableList<WordEntry>>
             val exactCompact: HashMap<String, MutableList<WordEntry>>
             val enExact: HashMap<String, WordEntry>
@@ -2274,19 +2492,26 @@ class BilingualLexiconEngine(private val context: Context) {
                 }
             )
             if (mixedHits.isNotEmpty()) {
-                val topMixed = mixedHits.first()
-                if (seenWords.add(topMixed.text)) {
-                    val segs = segmentSyllables(rawInput.lowercase())
-                    val isPureValidQuanpin = segs.isNotEmpty() && segs.all { it in VALID_SYLLABLE_SET }
-                    val hasStrongFullCnPhrase = isPureValidQuanpin && (exactSyl.containsKey(segs.joinToString("'")) || exactCompact.containsKey(rawInput.lowercase().replace("'", "")))
-                    val insertIdx = if (hasStrongFullCnPhrase && baseList.isNotEmpty()) 1 else 0
-                    val mixedCand = Candidate(
-                        text = topMixed.text,
-                        consumedLen = fullLen,
-                        score = if (insertIdx == 0) 1_480_000 else 1_265_000,
-                        isEnglish = false
-                    )
-                    baseList.add(insertIdx.coerceAtMost(baseList.size), mixedCand)
+                val segs = segmentSyllables(rawInput.lowercase())
+                val isPureValidQuanpin = segs.isNotEmpty() && segs.all { it in VALID_SYLLABLE_SET }
+                val hasStrongFullCnPhrase = isPureValidQuanpin && (exactSyl.containsKey(segs.joinToString("'")) || exactCompact.containsKey(rawInput.lowercase().replace("'", "")))
+                for ((mIdx, mh) in mixedHits.withIndex()) {
+                    if (seenWords.add(mh.text)) {
+                        val mappedConsumed = if (mh.consumedChars >= rawInput.replace("'", "").length) fullLen else mh.consumedChars.coerceAtMost(fullLen)
+                        val isFullMixed = (mappedConsumed == fullLen)
+                        val insertIdx = when {
+                            !isFullMixed -> min(2, baseList.size)
+                            hasStrongFullCnPhrase && baseList.isNotEmpty() -> 1
+                            else -> mIdx.coerceAtMost(baseList.size)
+                        }
+                        val mixedCand = Candidate(
+                            text = mh.text,
+                            consumedLen = mappedConsumed,
+                            score = if (insertIdx == 0) 1_480_000 else 1_265_000 - mIdx * 10_000,
+                            isEnglish = false
+                        )
+                        baseList.add(insertIdx.coerceAtMost(baseList.size), mixedCand)
+                    }
                 }
             }
         }
@@ -2717,6 +2942,49 @@ class BilingualLexiconEngine(private val context: Context) {
             bStat.lastSeq = seq
         }
 
+        saveUserLearningAsync()
+    }
+
+    /**
+     * Immediate-Backspace Negative Feedback (<4.0s after candidate selection):
+     * Reverts accidental `recordSelection` boost so a single mis-tap never permanently pollutes #1 ranking!
+     */
+    fun penalizeRejectedSelection(
+        queryCompact: String?,
+        querySegmented: String?,
+        prevCommitted: String?,
+        rejectedWord: String
+    ) {
+        val w = rejectedWord.trim()
+        if (w.isEmpty() || w.length > 16) return
+
+        userWordStats[w]?.let { st ->
+            st.count = (st.count - 2).coerceAtLeast(0)
+            if (st.count == 0) userWordStats.remove(w)
+        }
+        val qc = queryCompact?.lowercase()?.replace("'", "")?.trim().orEmpty()
+        if (qc.isNotEmpty()) {
+            val k = "$qc\t$w"
+            userQueryWordStats[k]?.let { st ->
+                st.count = (st.count - 2).coerceAtLeast(0)
+                if (st.count == 0) userQueryWordStats.remove(k)
+            }
+        }
+        val qs = querySegmented?.lowercase()?.trim('\'').orEmpty()
+        if (qs.isNotEmpty() && qs != qc) {
+            val k = "$qs\t$w"
+            userQueryWordStats[k]?.let { st ->
+                st.count = (st.count - 2).coerceAtLeast(0)
+                if (st.count == 0) userQueryWordStats.remove(k)
+            }
+        }
+        val prev = prevCommitted?.trim().orEmpty()
+        if (prev.isNotEmpty()) {
+            userBigramStats[prev]?.get(w)?.let { bst ->
+                bst.count = (bst.count - 2).coerceAtLeast(0)
+                if (bst.count == 0) userBigramStats[prev]?.remove(w)
+            }
+        }
         saveUserLearningAsync()
     }
 
