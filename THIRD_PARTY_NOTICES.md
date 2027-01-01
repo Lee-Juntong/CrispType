@@ -45,7 +45,7 @@ Copyright (c) 2009, The Android Open Source Project
       "control" means (i) the power, direct or indirect, to cause the
       direction or management of such entity, whether by contract or
       otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
+      outstanding shares, or (ii) beneficial ownership of such entity.
 
       "You" (or "Your") shall mean an individual or Legal Entity
       exercising permissions granted by this License.
@@ -207,3 +207,16 @@ Copyright (c) 2009, The Android Open Source Project
 ## fxsjy/jieba (`dict.txt` Chinese Word Frequencies — MIT License)
 - Upstream: https://github.com/fxsjy/jieba
 - License: MIT (`Copyright (c) 2013 Sun Junyi`)
+
+
+## rspeer/wordfreq (Multilingual Word Frequency Lists — Apache-2.0 License)
+- Upstream: https://github.com/rspeer/wordfreq
+- License: Apache-2.0 (`Copyright (c) 2015 Luminoso Technologies, Inc. / Robyn Speer`)
+- Note: Used at build time (`wordfreq.get_frequency_dict("zh")` and `wordfreq.get_frequency_dict("en")`) to weight permissive Chinese and full A–Z English lexicon entries; CC-BY-SA-restricted sub-dictionaries are not redistributed.
+
+
+## Apache-2.0 Conversational Dialogue Corpora (Build-Time Spoken Bigram Statistics)
+- `thu-coai/kdconv`: https://huggingface.co/datasets/thu-coai/kdconv — Apache-2.0 (`Copyright (c) Tsinghua University CoAI`)
+- `ConvLab/crosswoz`: https://huggingface.co/datasets/ConvLab/crosswoz — Apache-2.0 (`Copyright (c) Tsinghua University CoAI / ConvLab`)
+- `shareAI/ShareGPT-Chinese-English-90k`: https://huggingface.co/datasets/shareAI/ShareGPT-Chinese-English-90k — Apache-2.0
+- Note: Only aggregated 1..4-character lexical bigram transition weights (`w1 -> w2 -> bonus`) are compiled into `crisptype_mmap.bin`; no raw dialogue sentences are redistributed in the APK.

@@ -29,10 +29,9 @@ fi
 echo "Resolved CrispType v${VERSION_NAME} (versionCode=${VERSION_CODE}, tag=${TAG}, apk=${FINAL_APK})"
 
 python3 -c "import PIL" 2>/dev/null || python3 -m pip install -q --user pillow || python3 -m pip install -q --break-system-packages pillow
+python3 -c "import wordfreq" 2>/dev/null || python3 -m pip install -q --user wordfreq || python3 -m pip install -q --break-system-packages wordfreq
 python3 scripts/materialize_v173_assets.py
-if [ ! -s "app/src/main/assets/cn_lexicon.tsv" ] || [ ! -s "app/src/main/assets/en_lexicon.tsv" ]; then
-  python3 scripts/build_permissive_lexicons.py
-fi
+python3 scripts/build_permissive_lexicons.py
 python3 scripts/compile_binary_lexicon.py
 ls -lh app/src/main/assets/ app/src/main/res/drawable-xxhdpi/
 
@@ -101,7 +100,7 @@ import zipfile, glob, os
 with zipfile.ZipFile("/tmp/build/unsigned.apk", "w") as zout:
     with zipfile.ZipFile("/tmp/build/base.apk", "r") as zin:
         for item in zin.infolist():
-            if item.filename in ("assets/cn_lexicon.tsv", "assets/en_lexicon.tsv"):
+            if item.filename in ("assets/cn_lexicon.tsv", "assets/en_lexicon.tsv", "assets/mined_bigrams.tsv"):
                 continue
             is_stored = item.filename in ("resources.arsc", "assets/crisptype_mmap.bin")
             zi = zipfile.ZipInfo(item.filename)

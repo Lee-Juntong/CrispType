@@ -108,6 +108,42 @@ def _build_single_char_table():
 MODERN_SINGLE_CHAR_TABLE = _build_single_char_table()
 
 CORE_MANDARIN_WEIGHTS = {
+    ("chi'le", "吃了"): 158000,
+    ("mai'le", "买了"): 145000,
+    ("qu'le", "去了"): 145000,
+    ("lai'le", "来了"): 152000,
+    ("hao'le", "好了"): 156000,
+    ("suan'le", "算了"): 146000,
+    ("hao'kan", "好看"): 156000,
+    ("hen'kuai", "很快"): 152000,
+    ("ce'shi", "测试"): 162000,
+    ("yi'yi", "意义"): 156000,
+    ("she'ji", "设计"): 158000,
+    ("pian'yi", "便宜"): 156000,
+    ("bian'yi", "编译"): 142000,
+    ("bian'yi", "变异"): 140000,
+    ("shang'dong", "上冻"): 54000,
+    ("lao'shi", "老师"): 176000,
+    ("li'shi", "历史"): 162000,
+    ("lin'shi", "临时"): 142000,
+    ("yuan'lai", "原来"): 172000,
+    ("wo'jue'de", "我觉得"): 178000,
+    ("hao'yong", "好用"): 160000,
+    ("hao'yong'duo'le", "好用多了"): 172000,
+    ("jia'shang", "加上"): 148000,
+    ("wo'zai'yong", "我在用"): 162000,
+    ("xie'dai'ma", "写代码"): 154000,
+    ("zen'me'ban", "怎么办"): 172000,
+    ("xian'cheng", "线程"): 132000,
+    ("xian'cheng", "现成"): 138000,
+    ("yu'liao", "语料"): 128000,
+    ("yu'liao", "预料"): 136000,
+    ("yin'li", "引理"): 124000,
+    ("yin'li", "引力"): 134000,
+    ("shang'jie", "上界"): 124000,
+    ("shang'jie", "上街"): 130000,
+    ("shou'lian", "收敛"): 132000,
+    ("shou'lian", "手链"): 128000,
     ("an'jian", "按键"): 48000,
     ("ban'li", "办理"): 58000,
     ("bao'liu", "保留"): 56000,
@@ -404,6 +440,14 @@ CORE_MANDARIN_WEIGHTS = {
 
 BRAND_EXEMPT = {("qing'yan", "轻言"), ("qing'yan'shu'ru'fa", "轻言输入法")}
 ARCHAIC_DEMOTE = {
+    ("chi'le", "敕勒"): 1800,
+    ("ce'shi", "侧室"): 1600,
+    ("ce'shi", "策士"): 4200,
+    ("yi'yi", "熠熠"): 2200,
+    ("she'ji", "社稷"): 3400,
+    ("shang'dong", "上东"): 3200,
+    ("bian'yi", "便宜"): 900,
+    ("lao'shi", "老实"): 36000,
     ("chong", "种"): 600,
     ("dai", "大"): 950,
     ("di", "的"): 1800,
@@ -429,6 +473,17 @@ ARCHAIC_DEMOTE = {
 }
 
 
+RARE_CLASSICAL_CHARS = set("敕熠稷嫡庶妾婢妃嫔朕陛薨诰祠祀祭祷禅衲僧道妖魔鬼怪仙侠剑诀斩煞噬魂魄尸棺墓冢祠庙殿阁亭轩廊榭舫斋庵寺观阙宫阙卿相侯伯子男爵禄俸赋税徭役兵戈甲胄旌旗鼓角烽燧城池关隘塞漠胡虏夷狄蛮戎羌羯氐鲜卑契丹女真蒙古满洲")
+
+def _apply_rare_char_penalty(wd: str, wt: int) -> int:
+    if len(wd) >= 2:
+        rare_cnt = sum(1 for ch in wd if ch in RARE_CLASSICAL_CHARS)
+        if rare_cnt >= 2:
+            return min(wt, 2600)
+        if rare_cnt == 1 and wt < 45000:
+            return max(900, wt // 4)
+    return wt
+
 def calibrate_cn_weight(py: str, wd: str, wt: int):
     syls = [s for s in py.split("'") if s]
     if len(wd) >= 2 and len(syls) != len(wd):
@@ -448,7 +503,7 @@ def calibrate_cn_weight(py: str, wd: str, wt: int):
         return wt
     if len(wd) >= 2 and wt >= 52000 and wt % 500 == 0:
         return 16000 + (wt - 52000) // 10
-    return wt
+    return _apply_rare_char_penalty(wd, wt)
 
 
 # High-signal permissive daily Mandarin & tech contextual Bigram collocations
@@ -526,10 +581,38 @@ def build():
             if len(wd) == 2 and wt >= 2500:
                 two_char_freq[wd] = max(two_char_freq.get(wd, 0), wt)
 
-    # Mine high-frequency 4-char phrases whose left & right 2-char halves are both common words
+    # Load empirical spoken Mandarin bigrams mined from Apache-2.0 dialogue corpora
+    mined_tsv = ASSETS / "mined_bigrams.tsv"
+    if mined_tsv.exists():
+        for line in mined_tsv.read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 3:
+                w1, w2 = parts[0].strip(), parts[1].strip()
+                try:
+                    b_sc = int(parts[2].strip())
+                except ValueError:
+                    continue
+                if w1 and w2:
+                    h = compute_pair_hash64(w1, w2)
+                    if b_sc > bigram_map.get(h, 0):
+                        bigram_map[h] = b_sc
+
+    # Mine multi-granularity 3..5-char phrases (1+2, 2+1, 2+2, 2+3, 3+2)
+    one_char_freq = {wd_b.decode("utf-8"): wt for _, wd_b, wt in cn_entries if len(wd_b.decode("utf-8")) == 1 and wt >= 350}
     for _, wd_b, wt in cn_entries:
         wd = wd_b.decode("utf-8")
-        if len(wd) == 4 and wt >= 1800:
+        n_w = len(wd)
+        if n_w == 3 and wt >= 2400:
+            for split_k in (1, 2):
+                left, right = wd[:split_k], wd[split_k:]
+                l_ok = (left in one_char_freq) if split_k == 1 else (left in two_char_freq)
+                r_ok = (right in one_char_freq) if (3 - split_k) == 1 else (right in two_char_freq)
+                if l_ok and r_ok:
+                    h = compute_pair_hash64(left, right)
+                    bonus = min(34000, 10500 + wt // 3)
+                    if bonus > bigram_map.get(h, 0):
+                        bigram_map[h] = bonus
+        elif n_w == 4 and wt >= 1800:
             left, right = wd[:2], wd[2:]
             if left in two_char_freq and right in two_char_freq:
                 h = compute_pair_hash64(left, right)
