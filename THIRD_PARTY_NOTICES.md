@@ -2,13 +2,16 @@
 
 CrispType (轻言) original source code, architecture, disfluency pipeline, and UI renderer are licensed under the **MIT + No Capture License (`MITNC-1.1`, `LicenseRef-MITNC-1.1`)** (see [`LICENSE`](LICENSE)).
 
-All pre-bundled third-party libraries and lexicon datasets distributed with CrispType use permissive licenses (**Apache-2.0**, **MIT**, and **The Unlicense**) with **zero GPL/AGPL/CC-BY-SA copyleft data bundled**:
+All pre-bundled third-party libraries and lexicon datasets distributed with CrispType use permissive licenses (**Apache-2.0**, **MIT**, **CC-BY-4.0**, and **The Unlicense**) with **zero GPL/AGPL/CC-BY-SA copyleft data bundled**:
 
 1. **`k2-fsa/sherpa-onnx` (`v2.0.4`)** — Licensed under the **Apache License 2.0** (`https://github.com/k2-fsa/sherpa-onnx`).
 2. **`Silero VAD`** — Licensed under the **MIT License** (`https://github.com/snakers4/silero-vad`).
-3. **`mozillazg/pinyin-data` & `mozillazg/phrase-pinyin-data` (`pinyin.txt`, `zdic_cibs.txt`, `zdic_cybs.txt`; excluding `cc_cedict.txt`)** — Licensed under the **MIT License** (`https://github.com/mozillazg/pinyin-data`, `https://github.com/mozillazg/phrase-pinyin-data`).
-4. **`first20hours/google-10000-english`** — Licensed under the **MIT License**, and **`dwyl/english-words`** — Released under **The Unlicense** (Public Domain).
-5. **Android Open Source Project `PinyinIME` 65,105-word Mandarin Frequency Dictionary** — Licensed under the **Apache License 2.0**:
+3. **`amzxyz/rime_wanxiang` (万象拼音基础与分类词库: `zi`, `jichu`, `duoyin`, `diming`, `mingren`, `yiren`)** — Licensed under **Creative Commons Attribution 4.0 International (`CC-BY-4.0`)** (`https://github.com/amzxyz/rime_wanxiang`, license text at `https://creativecommons.org/licenses/by/4.0/`). Copyright (c) `amzxyz` and 万象拼音 contributors. Modified at build time by normalizing Pinyin syllables and calibrating frequency weights into `crisptype_mmap.bin`.
+4. **`thunlp/THUOCL` (Tsinghua Open Chinese Lexicon: IT, Finance, Food, Car, Medical, Law, Place Names, Idioms)** — Licensed under the **MIT License** (`https://github.com/thunlp/THUOCL`). Copyright (c) 2018 THUNLP (Tsinghua University Natural Language Processing and Computational Social Science Lab).
+5. **`BYVoid/OpenCC` (`STPhrases.txt`)** — Licensed under the **Apache License 2.0** (`https://github.com/BYVoid/OpenCC`). Copyright (c) Carbo Kuo (`BYVoid`).
+6. **`mozillazg/pinyin-data` & `mozillazg/phrase-pinyin-data` (`pinyin.txt`, `zdic_cybs.txt`; excluding `cc_cedict.txt`)** — Licensed under the **MIT License** (`https://github.com/mozillazg/pinyin-data`, `https://github.com/mozillazg/phrase-pinyin-data`).
+7. **`first20hours/google-10000-english`** — Licensed under the **MIT License**, and **`dwyl/english-words`** — Released under **The Unlicense** (Public Domain).
+8. **Android Open Source Project `PinyinIME` 65,105-word Mandarin Frequency Dictionary** — Licensed under the **Apache License 2.0**:
 
 > **Note on Optional End-User Runtime Downloads**: Optional speech recognition weights (`SenseVoiceSmall`, `Paraformer-Small`) and optional third-party extended dictionaries (`iDvel/rime-ice`, GPL-3.0) are **not** bundled in this repository or APK. If an end user chooses to trigger the in-app online downloader, files are fetched directly from upstream hosts onto the user's local device private storage (`filesDir`) for personal runtime use.
 
@@ -220,3 +223,6 @@ Copyright (c) 2009, The Android Open Source Project
 - `ConvLab/crosswoz`: https://huggingface.co/datasets/ConvLab/crosswoz — Apache-2.0 (`Copyright (c) Tsinghua University CoAI / ConvLab`)
 - `shareAI/ShareGPT-Chinese-English-90k`: https://huggingface.co/datasets/shareAI/ShareGPT-Chinese-English-90k — Apache-2.0
 - Note: Only aggregated 1..4-character lexical bigram transition weights (`w1 -> w2 -> bonus`) are compiled into `crisptype_mmap.bin`; no raw dialogue sentences are redistributed in the APK.
+
+## Social & Conversational Lexical N-Gram Statistics (`CC-BY-4.0`)
+- `everyinfra/xiaohongshu-notes-comments-sample-2026`: https://huggingface.co/datasets/everyinfra/xiaohongshu-notes-comments-sample-2026 (DOI: `10.5281/zenodo.25419619`) — Licensed under **Creative Commons Attribution 4.0 International (`CC-BY-4.0`)** (`https://creativecommons.org/licenses/by/4.0/`). Modified at build time by extracting only aggregated short lexical phrase frequencies and bigram transition bonuses; zero raw posts or comments are redistributed.

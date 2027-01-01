@@ -8,3 +8,7 @@ local.properties
 *.keystore
 *.apk
 *.idsig
+app/src/main/assets/cn_lexicon.tsv
+app/src/main/assets/en_lexicon.tsv
+app/src/main/assets/mined_bigrams.tsv
+app/src/main/assets/crisptype_mmap.bin

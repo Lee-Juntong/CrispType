@@ -33,13 +33,13 @@ DEFAULT_CERT_SHA256 = "a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83
 def parse_gradle_version() -> tuple[str, str]:
     gradle_path = REPO_ROOT / "app/build.gradle.kts"
     if not gradle_path.exists():
-        return "2.5.0", "250"
+        return "2.6.0", "260"
     txt = gradle_path.read_text(encoding="utf-8")
     m_name = re.search(r'versionName\s*=\s*"([^"]+)"', txt)
     m_code = re.search(r"versionCode\s*=\s*(\d+)", txt)
     return (
-        m_name.group(1) if m_name else "2.5.0",
-        m_code.group(1) if m_code else "250",
+        m_name.group(1) if m_name else "2.6.0",
+        m_code.group(1) if m_code else "260",
     )
 
 
@@ -73,7 +73,7 @@ def parse_lexicon_counts() -> tuple[int, int, int]:
         )
         return cn_c, en_c, bg_c
 
-    return 235020, 56079, 83743
+    return 1840035, 57382, 420000
 
 
 def resolve_release_context() -> dict[str, str]:
@@ -93,7 +93,7 @@ def resolve_release_context() -> dict[str, str]:
         if apk_path.exists():
             apk_size_mb = f"{apk_path.stat().st_size / (1024 * 1024):.1f} MB"
         else:
-            apk_size_mb = "17.9 MB"
+            apk_size_mb = "65.7 MB"
 
     apk_sha = os.environ.get("APK_SHA256", "").strip()
     if not apk_sha and apk_path.exists():
@@ -129,7 +129,9 @@ def resolve_release_context() -> dict[str, str]:
         "cn_wan": f"{cn_cnt / 10000.0:.1f}",
         "en_wan": f"{en_cnt / 10000.0:.1f}",
         "tot_wan": f"{tot_cnt / 10000.0:.1f}",
-        "bg_wan": f"{bg_cnt / 10000.0:.2f}",
+        "bg_wan": f"{bg_cnt / 10000.0:.1f}" if bg_cnt >= 100000 else f"{bg_cnt / 10000.0:.2f}",
+        "tot_short_en": f"{tot_cnt / 1000000.0:.2f}M" if tot_cnt >= 1000000 else f"{round(tot_cnt / 1000.0)}K",
+        "bg_short_en": f"{bg_cnt / 1000000.0:.2f}M" if bg_cnt >= 1000000 else f"{round(bg_cnt / 1000.0)}K",
         "versioned_url": versioned_url,
         "latest_alias_url": latest_alias_url,
         "release_tag_url": release_tag_url,
@@ -198,6 +200,31 @@ def sync_readme(ctx: dict[str, str]) -> bool:
         s,
         "README seamless upgrade en",
     )
+    s = re.sub(
+        r"\*\*[\d.]+ 万全(?:领域现代| A–Z )词条 \+ [\d.]+ 万对话二元语法\*\*",
+        f"**{ctx['tot_wan']} 万全领域现代词条 + {ctx['bg_wan']} 万对话二元语法**",
+        s,
+    )
+    s = re.sub(
+        r"<br/>[\d.]+ 万 mmap 词库 & 端侧上下文语义消歧",
+        f"<br/>{ctx['tot_wan']} 万 mmap 词库 & 端侧上下文语义消歧",
+        s,
+    )
+    s = re.sub(
+        r"\*\*(?:\d+\.\d+M|\d+K) (?:A–Z|modern) entries \+ (?:\d+\.\d+M|[\d.]+K) dialogue bigrams\*\*",
+        f"**{ctx['tot_short_en']} modern entries + {ctx['bg_short_en']} dialogue bigrams**",
+        s,
+    )
+    s = re.sub(
+        r"<br/>(?:\d+\.\d+M|\d+K) mmap Lexicon & Surrounding Context LM",
+        f"<br/>{ctx['tot_short_en']} mmap Lexicon & Surrounding Context LM",
+        s,
+    )
+    s = re.sub(
+        r"# Build permissive (?:\d+\.\d+M|\d+K) lexicons, adaptive icons & off-heap mmap binary dictionary",
+        f"# Build permissive {ctx['tot_short_en']} lexicons, adaptive icons & off-heap mmap binary dictionary",
+        s,
+    )
     if ctx["apk_sha"]:
         s = re.sub(
             r"(APK SHA-256(?: 指纹)?[：:]\s*`)[0-9a-f]{64}(`)",
@@ -221,6 +248,16 @@ def sync_website_index(ctx: dict[str, str]) -> bool:
     s = re.sub(
         r'(<meta name="description" content="[^"]*?)\b[\d,]+-word mmap CN/EN mixed lattice',
         rf"\g<1>{ctx['tot_cnt']}-word mmap CN/EN mixed lattice",
+        s,
+    )
+    s = re.sub(
+        r"with a [\d,]+-word off-heap mmap lexicon",
+        f"with a {ctx['tot_cnt']}-word off-heap mmap lexicon",
+        s,
+    )
+    s = re.sub(
+        r"\b(?:291K|\d+\.\d+M|\d{3}K) (bilingual mmap lexicon|mmap lexicon|bilingual lexicon)",
+        rf"{ctx['tot_short_en']} \1",
         s,
     )
     s = must_sub(r'"softwareVersion":\s*"[^"]+"', f'"softwareVersion": "{ctx["ver"]}"', s, "index.html softwareVersion")
@@ -340,6 +377,7 @@ def sync_llms_txt(ctx: dict[str, str]) -> bool:
         s,
         "llms.txt direct download",
     )
+    s = re.sub(r"Off-Heap `mmap` (?:291K|\d+\.\d+M|\d+K) Bilingual Lattice", f"Off-Heap `mmap` {ctx['tot_short_en']} Bilingual Lattice", s)
     s = re.sub(
         r"with [\d,]+ Chinese entries, [\d,]+ English entries, and [\d,]+ FNV-1a bigrams",
         f"with {ctx['cn_cnt']} Chinese entries, {ctx['en_cnt']} English entries, and {ctx['bg_cnt']} FNV-1a bigrams",
@@ -378,8 +416,8 @@ def sync_llms_full_txt(ctx: dict[str, str]) -> bool:
             s,
         )
     s = re.sub(
-        r"packing \*\*[\d,]+ Chinese entries\*\*, \*\*[\d,]+ English entries\*\*, and \*\*[\d,]+ sorted 64-bit FNV-1a Mandarin bigrams\*\*",
-        f"packing **{ctx['cn_cnt']} Chinese entries**, **{ctx['en_cnt']} English entries**, and **{ctx['bg_cnt']} sorted 64-bit FNV-1a Mandarin bigrams**",
+        r"packing \*\*[\d,]+ Chinese entries\*\*, \*\*[\d,]+ English entries\*\*, and \*\*[\d,]+ sorted 64-bit FNV-1a Mandarin bigrams\*\*(?: \(`[\d,]+` total permissive entries\))?",
+        f"packing **{ctx['cn_cnt']} Chinese entries**, **{ctx['en_cnt']} English entries**, and **{ctx['bg_cnt']} sorted 64-bit FNV-1a Mandarin bigrams** (`{ctx['tot_cnt']}` total permissive entries)",
         s,
     )
 

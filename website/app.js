@@ -1,6 +1,6 @@
 (() => {
-  const FALLBACK_VERSION = '2.5.0';
-  const FALLBACK_APK_URL = 'https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk';
+  const FALLBACK_VERSION = '2.6.0';
+  const FALLBACK_APK_URL = 'https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk';
   const LATEST_RELEASE_API = 'https://api.github.com/repos/Lee-Juntong/CrispType/releases/latest';
   const CACHE_KEY = 'crisptype_latest_release_v1';
   const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -102,7 +102,7 @@
       inMeta: '56-char single-buffer CN + EN without mode switch',
       outLabel: 'Committed output',
       output: '我觉得Neon加上Astra好用',
-      outMeta: 'Off-heap mmap lookup (235,020 ZH + 56,079 EN)',
+      outMeta: 'Off-heap mmap lookup (1,840,035 ZH + 57,382 EN)',
     },
     asr: {
       status: 'Sherpa-ONNX local: 0 B sent',

@@ -12,24 +12,35 @@ if [ -n "${GITHUB_ENV:-}" ]; then
   echo "APK_SIZE_MB=${APK_SIZE_MB}" >> "$GITHUB_ENV"
 fi
 
+eval "$(python3 - << 'PYEOF'
+import pathlib, struct
+p = pathlib.Path("app/src/main/assets/crisptype_mmap.bin")
+if p.exists() and p.stat().st_size >= 32:
+    magic, _v, bg, _bo, cn, _co, en, _eo = struct.unpack("<4sIIIIIII", p.read_bytes()[:32])
+    if magic == b"CTB2" and cn > 0 and en > 0:
+        print(f"export CN_ENTRY_COUNT={cn}")
+        print(f"export EN_ENTRY_COUNT={en}")
+        print(f"export BIGRAM_ENTRY_COUNT={bg}")
+PYEOF
+)"
+
 cat <<'RELNOTES_END' > /tmp/release_notes_tpl.md
-## 轻言 CrispType `v__VERSION_NAME__` — 全安卓（Android 8.0–16）中英双语与离线大模型语音输入法
+## 轻言 CrispType `v__VERSION_NAME__` — 全安卓（Android 8.0–16）189.7 万词库双语与离线大模型语音输入法
 
 > **无损覆盖升级承诺 / Seamless In-Place Upgrade**：本安装包由 GitHub Actions 使用轻言持久化发布密钥自动签名（证书 SHA-256 指纹 `__CERT_SHA256__`），适用于所有 **Android 8.0 – Android 16 (`arm64-v8a`)** 手机，从此前任意正式版直接覆盖安装即可无损升级，**已下载的离线语音大模型、个人自学习词频、热词与本地统计完整保留**。
 
 ### 核心能力矩阵 (`v__VERSION_NAME__`)
 
-- **端侧上下文语义感知预测 · 现代日常口语首词重标定 · 中文语音免句号 · 富文本表情一键退格 · 词库常驻自愈与 2026 端侧小模型升级（`v2.5.0+`）**：
-  - **中文候选词库常驻自愈架构（彻底根治中文模式无候选且无法自恢复）**：启用 `android:largeHeap` 扩展进程堆空间，重构全局单例 `BilingualLexiconEngine` 与毫秒级核心词表瞬时预热（`<10ms`），加载阶段峰值内存直降 45%，移除异常空映射锁死隐患并加入 `onStartInputView` 自动探活自愈与原始字符兜底候选。
-  - **聊天应用内置富文本表情（`ImageSpan`）与 `@提及` 标签一键退格**：对常规字符、宿主富文本表情标签与选区派发原生 `KEYCODE_DEL` 按键事件，单次点击退格即可整颗删除聊天应用自带表情（如 `[庆祝]`）与 `@群成员` 标签，同时完整保留多码点组合 Unicode Emoji（ZWJ / 国旗 / 肤色修饰）原子整簇退格。
-  - **中文语音末尾智能免句号（贴合日常即时通讯打字习惯）**：语音识别定稿默认自动去除单句/短句末尾生硬的陈述句号（`。`），完整保留句中逗号/分句标点与句末问号（`？`）、感叹号（`！`），可在设置页「语音末尾免句号」随时开关。
-  - **现代口语词频深度重标定与生僻首词抑制**：引入「逐音节字频熟悉度一致性校验」与「高频口语动态构词加权」（如「吃了 / 买了 / 去了 / 好看 / 很快 / 没事 / 干嘛 / 看看 / 试试」），全面压制古文与低频书面同音词抢占首位，首词命中率对齐主流现代中文输入体验。
-  - **100% 端侧上下文语义感知选词（`beforeCursor` + `afterCursor`）**：在非密码/非无痕输入框内纯本地读取光标前后上下文，驱动双向跨词搭配粘合、当前会话词频缓存自适应（前文出现过的专有名词/术语再次输入自动置顶）与六大领域（AI 编程、数学学术、办公文档、财经法律、日常聊天、生活购物）同音词实时消歧。
-  - **29.1 万全 A–Z 双语词库 + 8.37 万真实对话二元语法 + 2026 端侧小模型矩阵**：100% 宽松开源协议词库，支持 56 字符长句单缓冲中英混输、合法全拼邻键误触词频比救援、第 2 候选渐进前缀保留、双拇指滚敲防重击与悬浮按键放大镜、误选退格负反馈降权，以及 `MNN-Pocket-0.3B` / `MiniCPM5-1B` / `Qwen3.5-2B` / `Hunyuan-1.8B` / `Gemma-4-E2B` 端侧小模型预设。
-- **键盘横滑速率双模手势 · 全场景实时流式语音 · 二进制版本号构建强校验（`v2.4.0+`）**：
-  - 慢速左右平推（`< 750 dp/s`）顺滑移动光标，快速左右横扫（`>= 760 dp/s`）切换左/右单手模式；全 7 档离线语音与云端语音支持实时流式预览。
-- **主流中文 26 键人体工学布局 · 定制矢量大逗号 · 一键双栏锁定符号库（`v2.3.0+`）**：
-  - 底栏一键「**符**」（双栏分类 + 底部锁定连续输入）与独立「**123**」九宫格数字盘；支持全拼与五大双拼方案、单缓冲区中英混输、Android 11+ 密码库内联填充与堆外 `MappedByteBuffer` 零拷贝词库。
+- **189.7 万全领域现代双语词库 · 零堆内存分块 `mmap` 引擎 · 拼音预编辑原地回改 · 光标横滑触底零失焦（`v2.6.0` 全新升级）**：
+  - **1,897,417 条宽松协议现代双语词库 + 420,000 组口语二元语法 + 567,486 组多字简拼索引**：内置词库从 29.1 万跨越式扩充 6.5 倍至 **1,840,035 条现代中文词条**与 **57,382 条全 A–Z 英文词条**，全面覆盖现代日常口语、2026 本地生活/健身卡券/新消费品牌（如 `乐刻`、`乐刻次卡`、`次卡/周卡/季卡/年卡/早鸟卡`、`团购券`、`核销`、`霸王茶姬`、`瑞幸咖啡`、`小红书` 等）、全国省市区地名、现代百科专名与八大专业领域词表（IT、财经、餐饮、汽车、医学、法律、地名、成语）。
+  - **零堆内存 64 词分块前缀压缩 `MappedByteBuffer` 引擎（`CTB2 v3`）**：百万级全拼、紧凑拼音、多字简拼与 42 万 64-bit FNV-1a 二元语法全部采用 APK 页对齐无压缩堆外内存映射，常驻 JVM 堆增量仅 `< 2 MB`，线程安全位置读取 `O(log B)` 毫秒级并发定位，彻底告别大词表导致的后台内存回收与候选词丢失。
+  - **中英混输全小写拼音缩写防抢占与纯简拼整词提权**：消除 `ci`、`ai` 等与高频中文音节重合的 2–3 字母缩写在全小写输入时抢占首词的缺陷（`lekecika`、`le'ke'ci'ka`、`lkck` 均精准首选 `乐刻次卡`；显式大写 `这个项目的CI流程`、`我们是AI公司` 与 `我在用GitHub写代码` 保持精准混输）。
+  - **中文拼音预编辑串内点选/横滑原地回改与光标触底防消失**：打字时发现前序拼音字母输错或漏输，可直接手动点击下划线拼音串中的前序字母（或在空格键/键盘区横滑移动拼音内光标），按退格删改并原地插入新字母后无缝继续选词；重构横滑光标引擎为 `setSelection` 直达定位 + 首尾边界防越界锁止 + UAX #29 Emoji 字素簇原子步进，彻底消除滑到输入框首尾边界时焦点外溢导致光标消失的问题。
+- **端侧上下文语义感知选词 · 中文语音免句号 · 富文本表情一键退格 · 词库常驻自愈（`v2.5.0+`）**：
+  - **聊天应用内置富文本表情（`ImageSpan`）与 `@提及` 标签一键退格**：派发原生 `KEYCODE_DEL` 单次点击整颗删除宿主富文本表情与 `@群成员` 标签，同时保留多码点组合 Unicode Emoji 原子整簇退格。
+  - **100% 端侧上下文语义选词与中文语音末尾智能免句号**：纯本地读取光标前后上下文驱动六大领域同音词消歧与会话专名缓存；中文语音定稿默认自动去除单句末尾生硬陈述句号；内置 2026 端侧小模型预设。
+- **键盘横滑速率双模手势 · 7 档离线流式语音 · 26 键大逗号与双栏锁定符号库（`v2.3.0 – v2.4.0+`）**：
+  - 慢速平推移动光标、快速横扫切换单手模式；全拼 + 5 大双拼方案、Android 11+ 原生密码库内联自动填充与 100% 实时可审计数据去向账本。
 
 ### 安装包校验信息 / Checksums
 
@@ -51,7 +62,7 @@ for k in ("VERSION_NAME", "VERSION_CODE", "FINAL_APK", "APK_SIZE_MB", "APK_SHA25
 pathlib.Path("/tmp/release_notes.md").write_text(s, encoding="utf-8")
 PYEOF
 
-TITLE="轻言 CrispType v${VERSION_NAME} — 端侧上下文语义选词 · 口语首词重标定 · 语音末尾免句号 · 词库常驻自愈"
+TITLE="轻言 CrispType v${VERSION_NAME} — 189.7 万全领域双语词库 · 零堆内存分块 mmap 引擎 · 拼音原地回改 · 光标触底防消失"
 
 if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
   gh release upload "$RELEASE_TAG" "$FINAL_APK" "$LATEST_ALIAS_APK" --clobber
@@ -70,18 +81,6 @@ fi
 # Automatically synchronize README.md and website/* with the newly published release on main.
 # IMPORTANT: Do NOT include "[skip ci]" in this commit message because Cloudflare Pages skips
 # deployments on "[skip ci]" commits, whereas GITHUB_TOKEN pushes already do not re-trigger GitHub Actions!
-eval "$(python3 - << 'PYEOF'
-import pathlib, struct
-p = pathlib.Path("app/src/main/assets/crisptype_mmap.bin")
-if p.exists() and p.stat().st_size >= 32:
-    magic, _v, bg, _bo, cn, _co, en, _eo = struct.unpack("<4sIIIIIII", p.read_bytes()[:32])
-    if magic == b"CTB2" and cn > 0 and en > 0:
-        print(f"export CN_ENTRY_COUNT={cn}")
-        print(f"export EN_ENTRY_COUNT={en}")
-        print(f"export BIGRAM_ENTRY_COUNT={bg}")
-PYEOF
-)"
-
 export FINAL_APK_BASENAME="$(basename "$FINAL_APK")"
 cp -f "$FINAL_APK" "/tmp/${FINAL_APK_BASENAME}"
 export FINAL_APK="/tmp/${FINAL_APK_BASENAME}"
@@ -94,8 +93,7 @@ if [ -f "scripts/ci_sync_docs_and_website.py" ]; then
   git fetch origin main
   git checkout -f -B main_sync origin/main
   if [ ! -f "scripts/ci_sync_docs_and_website.py" ]; then
-    cp -f "/tmp/ci_sync_docs_and_website_bak.py" "scripts/ci_sync_docs_and_website_bak2.py"
-    cp -f "/tmp/ci_sync_docs_and_website_bak2.py" "scripts/ci_sync_docs_and_website.py"
+    cp -f "/tmp/ci_sync_docs_and_website_bak.py" "scripts/ci_sync_docs_and_website.py"
   fi
   python3 scripts/ci_sync_docs_and_website.py
   if ! git diff --quiet -- README.md website/; then
