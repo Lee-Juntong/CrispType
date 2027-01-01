@@ -23,7 +23,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.text.InputType
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ReplacementSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -48,6 +50,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * CrispType (轻言) v1.5.0 — Zero-Lag Multi-Touch & Full-Screen HyperOS IME:
@@ -148,6 +151,7 @@ class CrispTypeInputMethodService : InputMethodService() {
 
     private var isEditorComposingActive: Boolean = false
     private var activeEditorPreeditLen: Int = 0
+    private var activeEditorPreeditBeforeCursorLen: Int = 0
     private var activeEditorPackage: String = ""
     private var activeEditorFieldId: Int = -1
     private var fKeyView: HyperOsKeyCapView? = null
@@ -155,6 +159,11 @@ class CrispTypeInputMethodService : InputMethodService() {
     private var voiceAutoPrefixSpace: String = ""
 
     internal val composingBuffer = StringBuilder()
+    internal var composingCursor: Int = 0
+    private var lastComposingSpanStart: Int = -1
+    private var lastProgrammaticComposingSel: Int = -1
+    private var lastEditorSelStart: Int = -1
+    private var lastEditorSelEnd: Int = -1
     internal var currentCandidates: List<BilingualLexiconEngine.Candidate> = emptyList()
     private var currentPredictions: List<String> = emptyList()
     private var showPredictionsActive: Boolean = false
@@ -218,6 +227,230 @@ class CrispTypeInputMethodService : InputMethodService() {
             "Z" to "(", "X" to ")", "C" to "-", "V" to "_",
             "B" to ":", "N" to ";", "M" to "/"
         )
+
+        /**
+         * Maps a visual cursor offset (`0..preedit.length`) inside the underlined editor preedit
+         * (e.g. `"l'w|'ke'ci'ka"` -> `3`) back to the raw index (`0..raw.length`) inside `composingBuffer`
+         * (`"lw|kecika"` -> `2`), supporting auto-inserted `'` syllable separators, user `'`, and Shuangpin.
+         */
+        fun preeditOffsetToRawCursor(raw: String, preedit: String, displayOffset: Int): Int {
+            if (raw.isEmpty() || displayOffset <= 0) return 0
+            if (displayOffset >= preedit.length) return raw.length
+
+            val rawBeforeAtDisplay = IntArray(preedit.length + 1)
+            var rIdx = 0
+            var pIdx = 0
+            var exactMatch = true
+            while (pIdx < preedit.length) {
+                rawBeforeAtDisplay[pIdx] = rIdx
+                val pc = preedit[pIdx]
+                if (rIdx < raw.length && pc.lowercaseChar() == raw[rIdx].lowercaseChar()) {
+                    rIdx++
+                    pIdx++
+                } else if (pc == '\'') {
+                    pIdx++
+                } else {
+                    exactMatch = false
+                    break
+                }
+            }
+            if (exactMatch && rIdx == raw.length) {
+                rawBeforeAtDisplay[preedit.length] = raw.length
+                return rawBeforeAtDisplay[displayOffset.coerceIn(0, preedit.length)]
+            }
+            return ((displayOffset.toDouble() * raw.length) / preedit.length.coerceAtLeast(1))
+                .roundToInt()
+                .coerceIn(0, raw.length)
+        }
+
+        /**
+         * Maps a raw cursor index (`0..raw.length`) inside `composingBuffer` (`"le|kecika"` -> `2`)
+         * to the visual cursor offset (`0..preedit.length`) inside `preedit` (`"le|'ke'ci'ka"` -> `2`),
+         * placing the caret cleanly right after the edited letter and before any auto-inserted `'`.
+         */
+        fun rawCursorToPreeditOffset(raw: String, preedit: String, rawCursor: Int): Int {
+            val rc = rawCursor.coerceIn(0, raw.length)
+            if (rc <= 0 || preedit.isEmpty()) return 0
+            if (rc >= raw.length) return preedit.length
+
+            val posAfterRaw = IntArray(raw.length + 1)
+            var rIdx = 0
+            var pIdx = 0
+            var exactMatch = true
+            while (pIdx < preedit.length) {
+                val pc = preedit[pIdx]
+                if (rIdx < raw.length && pc.lowercaseChar() == raw[rIdx].lowercaseChar()) {
+                    rIdx++
+                    pIdx++
+                    posAfterRaw[rIdx] = pIdx
+                } else if (pc == '\'') {
+                    pIdx++
+                } else {
+                    exactMatch = false
+                    break
+                }
+            }
+            if (exactMatch && rIdx == raw.length) {
+                return posAfterRaw[rc].coerceIn(0, preedit.length)
+            }
+            return ((rc.toDouble() * preedit.length) / raw.length.coerceAtLeast(1))
+                .roundToInt()
+                .coerceIn(0, preedit.length)
+        }
+
+        /**
+         * Computes the safe new cursor offset inside `fullText` after moving by `delta` visual steps
+         * (negative = left, positive = right), respecting `ReplacementSpan` (`ImageSpan` rich emojis),
+         * Unicode grapheme clusters (ZWJ, flags, skin tones, surrogate pairs), and clamping strictly
+         * to `0..fullText.length` so cursor scrubbing NEVER escapes the editor focus at boundaries.
+         */
+        fun computeSteppedCursorOffset(
+            fullText: CharSequence,
+            selStart: Int,
+            selEnd: Int,
+            delta: Int
+        ): Int {
+            if (delta == 0) return selEnd.coerceIn(0, fullText.length)
+            val len = fullText.length
+            val lo = minOf(selStart, selEnd).coerceIn(0, len)
+            val hi = maxOf(selStart, selEnd).coerceIn(0, len)
+            var rem = abs(delta).coerceIn(1, 4)
+            var pos: Int
+            if (lo != hi) {
+                pos = if (delta < 0) lo else hi
+                rem--
+            } else {
+                pos = lo
+            }
+
+            if (delta < 0) {
+                while (rem > 0 && pos > 0) {
+                    var jumpedSpan = false
+                    if (fullText is Spanned) {
+                        val spans = fullText.getSpans(maxOf(0, pos - 1), pos, ReplacementSpan::class.java)
+                        if (!spans.isNullOrEmpty()) {
+                            var minStart = pos
+                            for (sp in spans) {
+                                val st = fullText.getSpanStart(sp)
+                                val en = fullText.getSpanEnd(sp)
+                                if (st in 0 until pos && en >= pos && st < minStart) {
+                                    minStart = st
+                                }
+                            }
+                            if (minStart < pos) {
+                                pos = minStart
+                                jumpedSpan = true
+                            }
+                        }
+                    }
+                    if (!jumpedSpan) {
+                        val winStart = maxOf(0, pos - 32)
+                        val sub = fullText.subSequence(winStart, pos).toString()
+                        val stepUnits = EmojiAndKaomojiSuite.computeLastGraphemeClusterLength(sub).coerceAtLeast(1)
+                        pos = (pos - stepUnits).coerceAtLeast(0)
+                    }
+                    rem--
+                }
+            } else {
+                while (rem > 0 && pos < len) {
+                    var jumpedSpan = false
+                    if (fullText is Spanned) {
+                        val spans = fullText.getSpans(pos, minOf(len, pos + 1), ReplacementSpan::class.java)
+                        if (!spans.isNullOrEmpty()) {
+                            var maxEnd = pos
+                            for (sp in spans) {
+                                val st = fullText.getSpanStart(sp)
+                                val en = fullText.getSpanEnd(sp)
+                                if (st <= pos && en > pos && en <= len && en > maxEnd) {
+                                    maxEnd = en
+                                }
+                            }
+                            if (maxEnd > pos) {
+                                pos = maxEnd
+                                jumpedSpan = true
+                            }
+                        }
+                    }
+                    if (!jumpedSpan) {
+                        val winEnd = minOf(len, pos + 32)
+                        val sub = fullText.subSequence(pos, winEnd).toString()
+                        val stepUnits = computeFirstGraphemeClusterLength(sub, fullText, pos).coerceAtLeast(1)
+                        pos = (pos + stepUnits).coerceAtMost(len)
+                    }
+                    rem--
+                }
+            }
+            return pos.coerceIn(0, len)
+        }
+
+        private fun isClusterModifierOrMark(cp: Int): Boolean =
+            cp == 0xFE0E || cp == 0xFE0F || cp == 0x20E3 ||
+                cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F ||
+                Character.getType(cp) == Character.NON_SPACING_MARK.toInt() ||
+                Character.getType(cp) == Character.ENCLOSING_MARK.toInt() ||
+                Character.getType(cp) == Character.COMBINING_SPACING_MARK.toInt()
+
+        private fun isRegionalIndicatorCp(cp: Int): Boolean = cp in 0x1F1E6..0x1F1FF
+
+        private fun computeFirstGraphemeClusterLength(
+            afterWindow: String,
+            fullText: CharSequence,
+            absStart: Int
+        ): Int {
+            val wLen = afterWindow.length
+            if (wLen <= 1) return wLen
+
+            var idx = 0
+            fun consumeBaseAndTrailingModifiers(): Int {
+                if (idx >= wLen) return 0
+                val baseCp = Character.codePointAt(afterWindow, idx)
+                idx += Character.charCount(baseCp)
+                while (idx < wLen) {
+                    val mCp = Character.codePointAt(afterWindow, idx)
+                    if (isClusterModifierOrMark(mCp)) {
+                        idx += Character.charCount(mCp)
+                    } else {
+                        break
+                    }
+                }
+                return baseCp
+            }
+
+            val firstBase = consumeBaseAndTrailingModifiers()
+            if (firstBase == 0x000D && idx < wLen && afterWindow[idx] == '\n') {
+                return idx + 1
+            }
+            if (isRegionalIndicatorCp(firstBase) && idx < wLen) {
+                val nextCp = Character.codePointAt(afterWindow, idx)
+                if (isRegionalIndicatorCp(nextCp)) {
+                    // Pair with next Regional Indicator only if preceding contiguous RIs before `absStart` have even count
+                    var prevRiCount = 0
+                    var p = absStart
+                    while (p > 0) {
+                        val pCp = Character.codePointBefore(fullText, p)
+                        if (!isRegionalIndicatorCp(pCp)) break
+                        prevRiCount++
+                        p -= Character.charCount(pCp)
+                    }
+                    if (prevRiCount % 2 == 0) {
+                        idx += Character.charCount(nextCp)
+                    }
+                }
+                return idx.coerceAtLeast(1)
+            }
+
+            while (idx < wLen) {
+                val zwjCp = Character.codePointAt(afterWindow, idx)
+                val zwjW = Character.charCount(zwjCp)
+                if (zwjCp == 0x200D && idx + zwjW < wLen) {
+                    idx += zwjW
+                    consumeBaseAndTrailingModifiers()
+                } else {
+                    break
+                }
+            }
+            return idx.coerceAtLeast(1)
+        }
 
         fun resolveKeySubSymbol(upperLetter: String, isChineseMode: Boolean): String =
             if (isChineseMode) {
@@ -505,9 +738,12 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
         isEditorComposingActive = false
         activeEditorPreeditLen = 0
+        activeEditorPreeditBeforeCursorLen = 0
         isVoiceStreamingComposing = false
         voiceAutoPrefixSpace = ""
-        composingBuffer.clear()
+        clearComposingBufferAndCursor()
+        lastEditorSelStart = -1
+        lastEditorSelEnd = -1
         sessionConsumedSyllables.clear()
         sessionChosenPieces.clear()
         showPredictionsActive = false
@@ -534,21 +770,45 @@ class CrispTypeInputMethodService : InputMethodService() {
         candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (newSelStart >= 0) lastEditorSelStart = newSelStart
+        if (newSelEnd >= 0) lastEditorSelEnd = newSelEnd
         if (isVoiceStreamingComposing) return
         if (composingBuffer.isEmpty()) cachedEditorContextValid = false
 
         val now = SystemClock.uptimeMillis()
         val hasActiveEditorSpan = candidatesStart >= 0 && candidatesEnd > candidatesStart
+        if (hasActiveEditorSpan) {
+            lastComposingSpanStart = candidatesStart
+        }
 
         if (composingBuffer.isNotEmpty() || isEditorComposingActive) {
-            // Case 1: User tapped/moved cursor away from the end of the underlined composing span (e.g. tapped after "paper|")
-            val cursorMovedOutsideSpanEnd = hasActiveEditorSpan &&
-                (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
-            // Case 2: Host app externally committed or cleared the input box (e.g. user tapped Send ↑ or Clear ×)
-            val hostClearedComposingExternally = !hasActiveEditorSpan &&
-                (now - lastProgrammaticIcMutationUptimeMs) > 85L
+            val isOwnProgrammaticEcho = (now - lastProgrammaticIcMutationUptimeMs) <= 115L
+            if (hasActiveEditorSpan) {
+                val cursorInsideComposingSpan = (newSelStart == newSelEnd) &&
+                    (newSelStart in candidatesStart..candidatesEnd)
+                if (cursorInsideComposingSpan) {
+                    // User tapped directly onto an earlier letter inside the underlined Pinyin preedit!
+                    // Keep composing span alive and sync `composingCursor` for in-place Backspace & letter insertion.
+                    if (composingBuffer.isNotEmpty()) {
+                        val raw = composingBuffer.toString()
+                        val preedit = formatEditorComposingPreedit(raw)
+                        val displayOffset = (newSelStart - candidatesStart).coerceIn(0, preedit.length)
+                        activeEditorPreeditBeforeCursorLen = displayOffset
+                        if (!isOwnProgrammaticEcho || newSelStart != lastProgrammaticComposingSel) {
+                            composingCursor = preeditOffsetToRawCursor(raw, preedit, displayOffset)
+                        }
+                    }
+                    return
+                }
+            }
 
-            if (cursorMovedOutsideSpanEnd || hostClearedComposingExternally) {
+            // Case 1: User tapped strictly OUTSIDE `[candidatesStart..candidatesEnd]` (or dragged a range selection)
+            val cursorMovedStrictlyOutsideSpan = hasActiveEditorSpan &&
+                !(newSelStart == newSelEnd && newSelStart in candidatesStart..candidatesEnd)
+            // Case 2: Host app externally committed or cleared the input box (e.g. user tapped Send ↑ or Clear ×)
+            val hostClearedComposingExternally = !hasActiveEditorSpan && !isOwnProgrammaticEcho
+
+            if (cursorMovedStrictlyOutsideSpan || hostClearedComposingExternally) {
                 if (hasActiveEditorSpan) {
                     // Commit underline in-place WITHOUT moving user's new cursor position!
                     lastProgrammaticIcMutationUptimeMs = now
@@ -556,7 +816,8 @@ class CrispTypeInputMethodService : InputMethodService() {
                 }
                 isEditorComposingActive = false
                 activeEditorPreeditLen = 0
-                composingBuffer.clear()
+                activeEditorPreeditBeforeCursorLen = 0
+                clearComposingBufferAndCursor()
                 sessionConsumedSyllables.clear()
                 sessionChosenPieces.clear()
                 showPredictionsActive = false
@@ -627,8 +888,118 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    private fun resetComposingSessionState(clearEditorComposing: Boolean) {
+    private fun clearComposingBufferAndCursor() {
         composingBuffer.clear()
+        composingCursor = 0
+        lastComposingSpanStart = -1
+        lastProgrammaticComposingSel = -1
+    }
+
+    private fun insertIntoComposingAtCursor(token: String) {
+        if (token.isEmpty()) return
+        val idx = composingCursor.coerceIn(0, composingBuffer.length)
+        composingBuffer.insert(idx, token)
+        composingCursor = idx + token.length
+    }
+
+    private fun applyEditorComposingWithCursor(ic: InputConnection, raw: String, preeditDisplay: String) {
+        val clampedRawCursor = composingCursor.coerceIn(0, raw.length)
+        composingCursor = clampedRawCursor
+
+        if (clampedRawCursor >= raw.length) {
+            lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+            isEditorComposingActive = true
+            activeEditorPreeditLen = preeditDisplay.length
+            activeEditorPreeditBeforeCursorLen = preeditDisplay.length
+            lastProgrammaticComposingSel = if (lastComposingSpanStart >= 0) {
+                lastComposingSpanStart + preeditDisplay.length
+            } else -1
+            ic.setComposingText(preeditDisplay, 1)
+            return
+        }
+
+        val displayOffset = rawCursorToPreeditOffset(raw, preeditDisplay, clampedRawCursor)
+        if (displayOffset <= 0) {
+            // `newCursorPosition = 0` natively places the caret at the exact left edge of the composing span
+            // across BaseInputConnection, Jetpack Compose SetComposingTextCommand, and Chromium WebView!
+            lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+            isEditorComposingActive = true
+            activeEditorPreeditLen = preeditDisplay.length
+            activeEditorPreeditBeforeCursorLen = 0
+            lastProgrammaticComposingSel = if (lastComposingSpanStart >= 0) lastComposingSpanStart else -1
+            ic.setComposingText(preeditDisplay, 0)
+            return
+        }
+
+        // Resolve `spanStart` BEFORE `beginBatchEdit()` so Jetpack Compose's deferred RecordingInputConnection
+        // batch queue never causes `getExtractedText()` to report an unflushed mid-span cursor!
+        val wasAlreadyComposing = isEditorComposingActive
+        val prevBeforeCursorLen = activeEditorPreeditBeforeCursorLen
+        var spanStart = if (wasAlreadyComposing && lastComposingSpanStart >= 0) {
+            lastComposingSpanStart
+        } else -1
+
+        if (spanStart < 0) {
+            val ext = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
+            if (ext != null && ext.startOffset >= 0 && ext.selectionStart >= 0 && ext.selectionEnd >= 0) {
+                val curAnchor = ext.startOffset + minOf(ext.selectionStart, ext.selectionEnd)
+                val candSpanStart = if (wasAlreadyComposing) curAnchor - prevBeforeCursorLen else curAnchor
+                if (candSpanStart >= 0) spanStart = candSpanStart
+            }
+        }
+        if (spanStart < 0 && lastEditorSelStart >= 0) {
+            val curAnchor = if (lastEditorSelEnd >= 0) minOf(lastEditorSelStart, lastEditorSelEnd) else lastEditorSelStart
+            val candSpanStart = if (wasAlreadyComposing) curAnchor - prevBeforeCursorLen else curAnchor
+            if (candSpanStart >= 0) spanStart = candSpanStart
+        }
+        if (spanStart < 0) {
+            val beforeAll = runCatching { ic.getTextBeforeCursor(4096, 0)?.toString() }.getOrNull()
+            if (beforeAll != null) {
+                val candSpanStart = if (wasAlreadyComposing) beforeAll.length - prevBeforeCursorLen else beforeAll.length
+                if (candSpanStart >= 0) spanStart = candSpanStart
+            }
+        }
+        if (spanStart >= 0) {
+            lastComposingSpanStart = spanStart
+        }
+
+        lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+        isEditorComposingActive = true
+        activeEditorPreeditLen = preeditDisplay.length
+        activeEditorPreeditBeforeCursorLen = displayOffset
+
+        ic.beginBatchEdit()
+        try {
+            ic.setComposingText(preeditDisplay, 1)
+            if (spanStart >= 0) {
+                val targetSel = spanStart + displayOffset
+                lastProgrammaticComposingSel = targetSel
+                lastEditorSelStart = targetSel
+                lastEditorSelEnd = targetSel
+                ic.setSelection(targetSel, targetSel)
+            }
+        } finally {
+            ic.endBatchEdit()
+        }
+    }
+
+    internal fun moveComposingCursorBy(delta: Int): Boolean {
+        if (composingBuffer.isEmpty() || delta == 0) return false
+        val oldCur = composingCursor.coerceIn(0, composingBuffer.length)
+        val newCur = (oldCur + delta).coerceIn(0, composingBuffer.length)
+        if (newCur == oldCur) return false
+        composingCursor = newCur
+        val ic = currentInputConnection
+        if (ic != null && !isVoiceStreamingComposing) {
+            val raw = composingBuffer.toString()
+            val preeditDisplay = formatEditorComposingPreedit(raw)
+            applyEditorComposingWithCursor(ic, raw, preeditDisplay)
+        }
+        return true
+    }
+
+    private fun resetComposingSessionState(clearEditorComposing: Boolean) {
+        clearComposingBufferAndCursor()
         sessionConsumedSyllables.clear()
         sessionChosenPieces.clear()
         if (isEditorComposingActive) {
@@ -639,6 +1010,7 @@ class CrispTypeInputMethodService : InputMethodService() {
             isEditorComposingActive = false
         }
         activeEditorPreeditLen = 0
+        activeEditorPreeditBeforeCursorLen = 0
     }
 
     private fun applyThemePalette() {
@@ -922,11 +1294,15 @@ class CrispTypeInputMethodService : InputMethodService() {
                         if (dtMs >= 75L || (chordVxDp < 580f && peakVxDp < 720f) || absDxDp >= fastMinDxDp) {
                             gestureMode = HorizontalGestureMode.CURSOR_SCRUB
                             lastCursorStepX = ev.rawX
-                            if (composingBuffer.isNotEmpty()) {
-                                commitFirstCandidateIfComposing()
+                            val step0 = if (dxPx < 0f) -1 else 1
+                            val moved = if (composingBuffer.isNotEmpty()) {
+                                moveComposingCursorBy(step0)
+                            } else {
+                                moveCursorBy(step0, select = false)
                             }
-                            moveCursorBy(if (dxPx < 0f) -1 else 1, select = false)
-                            vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
+                            if (moved) {
+                                vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
+                            }
                             return true
                         }
                     }
@@ -970,8 +1346,14 @@ class CrispTypeInputMethodService : InputMethodService() {
                         val stepPx = dp(11.5f).toFloat().coerceAtLeast(1f)
                         val deltaSteps = ((event.rawX - lastCursorStepX) / stepPx).toInt()
                         if (deltaSteps != 0) {
-                            moveCursorBy(deltaSteps, select = false)
-                            vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
+                            val moved = if (composingBuffer.isNotEmpty()) {
+                                moveComposingCursorBy(deltaSteps)
+                            } else {
+                                moveCursorBy(deltaSteps, select = false)
+                            }
+                            if (moved) {
+                                vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
+                            }
                             lastCursorStepX += deltaSteps * stepPx
                         }
                     }
@@ -992,7 +1374,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
+            strokeJoin = Paint.Cap.ROUND
             strokeWidth = dp(2.2f).toFloat()
         }
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -1978,10 +2360,10 @@ class CrispTypeInputMethodService : InputMethodService() {
                 val isCn = (inputLang == InputLang.BILINGUAL_CN_EN)
                 var liveSub = resolveKeySubSymbol(upperLetter, isCn)
                 if (isActiveMathComposing() && liveSub.length == 1 && (liveSub[0].isDigit() || liveSub[0] in "+-*/%^()")) {
-                    composingBuffer.append(liveSub)
+                    insertIntoComposingAtCursor(liveSub)
                     refreshCandidates(updateEditorComposing = true)
                 } else if (isActiveMathComposing() && (liveSub == "（" || liveSub == "）")) {
-                    composingBuffer.append(if (liveSub == "（") "(" else ")")
+                    insertIntoComposingAtCursor(if (liveSub == "（") "(" else ")")
                     refreshCandidates(updateEditorComposing = true)
                 } else {
                     commitSmartOrFirstCandidateBeforePunct()
@@ -2014,12 +2396,15 @@ class CrispTypeInputMethodService : InputMethodService() {
 
     internal fun onNumberOrMathDigitTapped(token: String) {
         if (isActiveMathComposing()) {
-            composingBuffer.append(token)
+            insertIntoComposingAtCursor(token)
             refreshCandidates(updateEditorComposing = true)
             return
         }
         if (prefs.dynamicMacrosEnabled && composingBuffer.isEmpty() && token == "=" && inputLang == InputLang.BILINGUAL_CN_EN) {
-            composingBuffer.append("=")
+            if (lastEditorSelStart >= 0) {
+                lastComposingSpanStart = if (lastEditorSelEnd >= 0) minOf(lastEditorSelStart, lastEditorSelEnd) else lastEditorSelStart
+            }
+            insertIntoComposingAtCursor("=")
             refreshCandidates(updateEditorComposing = true)
             updateQwertyKeyFacesInPlace()
             return
@@ -2225,14 +2610,17 @@ class CrispTypeInputMethodService : InputMethodService() {
                             draggedCursor = true
                             lastStepX = ev.rawX
                             mainHandler.removeCallbacks(holdRunnable)
-                            if (composingBuffer.isNotEmpty()) {
-                                commitFirstCandidateIfComposing()
-                            }
                         }
                         val deltaSteps = ((ev.rawX - lastStepX) / stepPx).toInt()
                         if (deltaSteps != 0) {
-                            moveCursorBy(deltaSteps, select = false)
-                            vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
+                            val moved = if (composingBuffer.isNotEmpty()) {
+                                moveComposingCursorBy(deltaSteps)
+                            } else {
+                                moveCursorBy(deltaSteps, select = false)
+                            }
+                            if (moved) {
+                                vibrateTick(kindOverride = LinearMotorHaptics.HapticKind.CURSOR_TICK)
+                            }
                             lastStepX += deltaSteps * stepPx
                         }
                     }
@@ -2307,8 +2695,24 @@ class CrispTypeInputMethodService : InputMethodService() {
 
     private fun buildCursorEditPanel(): View = buildCursorEditPanelView()
 
-    internal fun sendCursorDpadKey(keyCode: Int, select: Boolean) {
-        val ic = currentInputConnection ?: return
+    internal fun sendCursorDpadKey(keyCode: Int, select: Boolean): Boolean {
+        val ic = currentInputConnection ?: return false
+        val isRawNullEditor = (currentInputEditorInfo?.inputType ?: 0) == InputType.TYPE_NULL
+        // Guard against Android ViewRootImpl / Jetpack Compose FocusManager D-pad spatial focus escape:
+        // Sending DPAD_LEFT/UP at index 0 or DPAD_RIGHT/DOWN at text.length transfers focus out of the EditText/TextField
+        // onto adjacent UI buttons (+, mic, send), causing the editor cursor to disappear!
+        if (!isRawNullEditor) {
+            val hasSelection = !select && !runCatching { ic.getSelectedText(0) }.getOrNull().isNullOrEmpty()
+            if (!hasSelection) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    val before = runCatching { ic.getTextBeforeCursor(1, 0) }.getOrNull()
+                    if (before != null && before.isEmpty()) return false
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val after = runCatching { ic.getTextAfterCursor(1, 0) }.getOrNull()
+                    if (after != null && after.isEmpty()) return false
+                }
+            }
+        }
         val now = SystemClock.uptimeMillis()
         val meta = if (select) KeyEvent.META_SHIFT_ON else 0
         if (select) {
@@ -2319,6 +2723,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         if (select) {
             ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0))
         }
+        return true
     }
 
     private fun buildQuickPhrasePanel(): View = buildQuickPhrasePanelView()
@@ -2343,7 +2748,11 @@ class CrispTypeInputMethodService : InputMethodService() {
      */
     private fun resolveLeadingAutoSpace(ic: InputConnection, firstChar: Char, @Suppress("UNUSED_PARAMETER") isEnglishMode: Boolean = false): String {
         if (!prefs.autoSpaceCnEn) return ""
-        val skipComposingChars = if (isEditorComposingActive || isVoiceStreamingComposing) activeEditorPreeditLen.coerceAtLeast(0) else 0
+        val skipComposingChars = when {
+            isVoiceStreamingComposing -> activeEditorPreeditLen.coerceAtLeast(0)
+            isEditorComposingActive -> activeEditorPreeditBeforeCursorLen.coerceAtLeast(0)
+            else -> 0
+        }
         val before = runCatching { ic.getTextBeforeCursor(skipComposingChars + 1, 0)?.toString() }.getOrNull().orEmpty()
         if (before.length <= skipComposingChars) return ""
         val prevCh = before[0]
@@ -2577,7 +2986,10 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
 
         val wasEmpty = composingBuffer.isEmpty()
-        composingBuffer.append(ch)
+        if (wasEmpty && lastEditorSelStart >= 0) {
+            lastComposingSpanStart = if (lastEditorSelEnd >= 0) minOf(lastEditorSelStart, lastEditorSelEnd) else lastEditorSelStart
+        }
+        insertIntoComposingAtCursor(ch)
         showPredictionsActive = false
         refreshCandidates(updateEditorComposing = true)
         if (wasEmpty) {
@@ -2635,9 +3047,13 @@ class CrispTypeInputMethodService : InputMethodService() {
             pendingSlmRerankRunnable?.let { mainHandler.removeCallbacks(it) }
             cachedEditorContextValid = false
             if (updateEditorComposing && isEditorComposingActive) {
+                lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
                 runCatching { currentInputConnection?.commitText("", 1) }
                 isEditorComposingActive = false
                 activeEditorPreeditLen = 0
+                activeEditorPreeditBeforeCursorLen = 0
+                lastComposingSpanStart = -1
+                lastProgrammaticComposingSel = -1
             }
 
             activeCandidateLengthFilter = 0
@@ -2845,8 +3261,8 @@ class CrispTypeInputMethodService : InputMethodService() {
                 editorInfo = currentInputEditorInfo,
                 incognitoPref = isSessionIncognito,
                 contextualEnabled = prefs.contextualEditorPrediction,
-                activePreeditDisplay = if (isEditorComposingActive) preeditDisplay else "",
-                activePreeditLen = if (isEditorComposingActive) activeEditorPreeditLen else 0,
+                activePreeditDisplay = if (isEditorComposingActive) preeditDisplay.take(activeEditorPreeditBeforeCursorLen.coerceIn(0, preeditDisplay.length)) else "",
+                activePreeditLen = if (isEditorComposingActive) activeEditorPreeditBeforeCursorLen else 0,
                 packageName = activeEditorPackage
             )
             cachedEditorContextValid = true
@@ -2856,10 +3272,14 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
 
         if (updateEditorComposing && !isVoiceStreamingComposing) {
-            lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
-            currentInputConnection?.setComposingText(preeditDisplay, 1)
-            isEditorComposingActive = true
-            activeEditorPreeditLen = preeditDisplay.length
+            val ic = currentInputConnection
+            if (ic != null) {
+                applyEditorComposingWithCursor(ic, raw, preeditDisplay)
+            } else {
+                isEditorComposingActive = true
+                activeEditorPreeditLen = preeditDisplay.length
+                activeEditorPreeditBeforeCursorLen = rawCursorToPreeditOffset(raw, preeditDisplay, composingCursor)
+            }
         }
 
         toolbarContainer?.visibility = View.GONE
@@ -3066,7 +3486,8 @@ class CrispTypeInputMethodService : InputMethodService() {
             val suffixSpace = if (inputLang == InputLang.PURE_EN && remain.isEmpty()) " " else ""
             val fullCommit = prefixSpace + finalDisplayWord + suffixSpace
 
-            composingBuffer.clear()
+            val prevSpanStart = lastComposingSpanStart
+            clearComposingBufferAndCursor()
             isVoiceStreamingComposing = false
             voiceAutoPrefixSpace = ""
 
@@ -3075,12 +3496,25 @@ class CrispTypeInputMethodService : InputMethodService() {
                 ic.commitText(fullCommit, 1)
                 isEditorComposingActive = false
                 activeEditorPreeditLen = 0
+                activeEditorPreeditBeforeCursorLen = 0
+                if (prevSpanStart >= 0) {
+                    val afterCommitSel = prevSpanStart + fullCommit.length
+                    lastEditorSelStart = afterCommitSel
+                    lastEditorSelEnd = afterCommitSel
+                }
                 if (suffixSpace == " ") {
                     lastSpaceCommitUptimeMs = SystemClock.uptimeMillis()
                 }
             } else {
                 composingBuffer.append(remain)
+                composingCursor = remain.length
                 val remPreedit = formatEditorComposingPreedit(remain)
+                if (prevSpanStart >= 0) {
+                    lastComposingSpanStart = prevSpanStart + fullCommit.length
+                    lastProgrammaticComposingSel = lastComposingSpanStart + remPreedit.length
+                    lastEditorSelStart = lastProgrammaticComposingSel
+                    lastEditorSelEnd = lastProgrammaticComposingSel
+                }
                 ic.beginBatchEdit()
                 try {
                     ic.commitText(fullCommit, 1)
@@ -3090,10 +3524,14 @@ class CrispTypeInputMethodService : InputMethodService() {
                 }
                 isEditorComposingActive = true
                 activeEditorPreeditLen = remPreedit.length
+                activeEditorPreeditBeforeCursorLen = remPreedit.length
             }
         } else {
-            composingBuffer.clear()
-            if (remain.isNotEmpty()) composingBuffer.append(remain)
+            clearComposingBufferAndCursor()
+            if (remain.isNotEmpty()) {
+                composingBuffer.append(remain)
+                composingCursor = remain.length
+            }
         }
 
         LocalInputStats.recordTypingCommit(this, finalDisplayWord, forceEndWordBoundary = remain.isEmpty())
@@ -3133,6 +3571,9 @@ class CrispTypeInputMethodService : InputMethodService() {
         val prefixSpace = if (!bypassAutoSpace) resolveLeadingAutoSpace(ic, text[0]) else ""
         isEditorComposingActive = false
         activeEditorPreeditLen = 0
+        activeEditorPreeditBeforeCursorLen = 0
+        lastComposingSpanStart = -1
+        lastProgrammaticComposingSel = -1
         isVoiceStreamingComposing = false
         voiceAutoPrefixSpace = ""
         // Single atomic commitText replaces any active composing span without momentarily emptying the editor!
@@ -3176,7 +3617,7 @@ class CrispTypeInputMethodService : InputMethodService() {
     private fun commitRawIfComposing() {
         if (composingBuffer.isNotEmpty()) {
             val raw = composingBuffer.toString().replace("'", "")
-            composingBuffer.clear()
+            clearComposingBufferAndCursor()
             sessionConsumedSyllables.clear()
             sessionChosenPieces.clear()
             commitDirectText(raw)
@@ -3190,7 +3631,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         if (composingBuffer.isNotEmpty()) {
             if (inputLang == InputLang.PURE_EN) {
                 val raw = composingBuffer.toString()
-                composingBuffer.clear()
+                clearComposingBufferAndCursor()
                 commitDirectText("$raw ", bypassAutoSpace = true)
                 lastCommittedWord = raw
                 showPredictionsActive = prefs.nextWordPrediction
@@ -3241,9 +3682,17 @@ class CrispTypeInputMethodService : InputMethodService() {
     internal fun onBackspacePressed() {
         lastSpaceCommitUptimeMs = 0L
         if (composingBuffer.isNotEmpty()) {
-            composingBuffer.deleteCharAt(composingBuffer.length - 1)
+            val cur = composingCursor.coerceIn(0, composingBuffer.length)
+            if (cur <= 0) {
+                // Caret is at the very left edge of active Pinyin preedit (`|le'ke`): do not delete committed text before preedit.
+                return
+            }
+            composingBuffer.deleteCharAt(cur - 1)
+            composingCursor = cur - 1
             val nowEmpty = composingBuffer.isEmpty()
             if (nowEmpty) {
+                lastComposingSpanStart = -1
+                lastProgrammaticComposingSel = -1
                 sessionConsumedSyllables.clear()
                 sessionChosenPieces.clear()
             }
@@ -3538,11 +3987,106 @@ class CrispTypeInputMethodService : InputMethodService() {
         }
     }
 
-    internal fun moveCursorBy(delta: Int, select: Boolean = false) {
-        val keyCode = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-        repeat(abs(delta).coerceAtMost(4)) {
-            sendCursorDpadKey(keyCode, select = select)
+    internal fun moveCursorBy(delta: Int, select: Boolean = false): Boolean {
+        if (delta == 0) return false
+        val ic = currentInputConnection ?: return false
+        val isRawNullEditor = (currentInputEditorInfo?.inputType ?: 0) == InputType.TYPE_NULL
+
+        // Primary path (non-selection cursor scrubbing): direct `ic.setSelection(target, target)` over `ExtractedText`
+        // (or tracked `lastEditorSelStart` + surrounding text window). Unlike DPAD key events, `setSelection` can NEVER
+        // trigger ViewRootImpl / Jetpack Compose FocusManager spatial focus escape onto adjacent buttons at index 0 or length!
+        if (!select && !isRawNullEditor) {
+            val selected = runCatching { ic.getSelectedText(0) }.getOrNull()
+            val selCollapsed = selected.isNullOrEmpty()
+            if (delta < 0) {
+                val beforeProbe = runCatching { ic.getTextBeforeCursor(32, InputConnection.GET_TEXT_WITH_STYLES) }.getOrNull()
+                if (selCollapsed && beforeProbe != null && beforeProbe.isEmpty()) return false
+
+                val ext = runCatching { ic.getExtractedText(ExtractedTextRequest(), InputConnection.GET_TEXT_WITH_STYLES) }.getOrNull()
+                if (ext != null && ext.text != null && ext.startOffset >= 0 &&
+                    ext.selectionStart >= 0 && ext.selectionEnd >= 0 &&
+                    ext.selectionStart <= ext.text.length && ext.selectionEnd <= ext.text.length
+                ) {
+                    val targetLocal = computeSteppedCursorOffset(ext.text, ext.selectionStart, ext.selectionEnd, delta)
+                    if (ext.selectionStart == ext.selectionEnd && targetLocal == ext.selectionStart) return false
+                    val docTarget = ext.startOffset + targetLocal
+                    lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+                    lastEditorSelStart = docTarget
+                    lastEditorSelEnd = docTarget
+                    ic.setSelection(docTarget, docTarget)
+                    return true
+                }
+
+                // Secondary zero-DPAD path when getExtractedText() returns null (e.g. custom WebView/hybrid InputConnection):
+                if (selCollapsed && beforeProbe != null && beforeProbe.isNotEmpty() && lastEditorSelStart >= beforeProbe.length) {
+                    val localTarget = computeSteppedCursorOffset(beforeProbe, beforeProbe.length, beforeProbe.length, delta)
+                    val stepDelta = localTarget - beforeProbe.length
+                    if (stepDelta < 0) {
+                        val docTarget = (lastEditorSelStart + stepDelta).coerceAtLeast(0)
+                        lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+                        if (runCatching { ic.setSelection(docTarget, docTarget) }.getOrDefault(false)) {
+                            lastEditorSelStart = docTarget
+                            lastEditorSelEnd = docTarget
+                            return true
+                        }
+                    }
+                }
+
+                val maxSafeSteps = if (beforeProbe == null || beforeProbe.length <= 12) 1 else abs(delta).coerceAtMost(4)
+                var movedAny = false
+                for (step in 0 until maxSafeSteps) {
+                    if (!sendCursorDpadKey(KeyEvent.KEYCODE_DPAD_LEFT, select = false)) break
+                    movedAny = true
+                }
+                return movedAny
+            } else {
+                val afterProbe = runCatching { ic.getTextAfterCursor(32, InputConnection.GET_TEXT_WITH_STYLES) }.getOrNull()
+                if (selCollapsed && afterProbe != null && afterProbe.isEmpty()) return false
+
+                val ext = runCatching { ic.getExtractedText(ExtractedTextRequest(), InputConnection.GET_TEXT_WITH_STYLES) }.getOrNull()
+                if (ext != null && ext.text != null && ext.startOffset >= 0 &&
+                    ext.selectionStart >= 0 && ext.selectionEnd >= 0 &&
+                    ext.selectionStart <= ext.text.length && ext.selectionEnd <= ext.text.length
+                ) {
+                    val targetLocal = computeSteppedCursorOffset(ext.text, ext.selectionStart, ext.selectionEnd, delta)
+                    if (ext.selectionStart == ext.selectionEnd && targetLocal == ext.selectionStart) return false
+                    val docTarget = ext.startOffset + targetLocal
+                    lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+                    lastEditorSelStart = docTarget
+                    lastEditorSelEnd = docTarget
+                    ic.setSelection(docTarget, docTarget)
+                    return true
+                }
+
+                if (selCollapsed && afterProbe != null && afterProbe.isNotEmpty() && lastEditorSelStart >= 0) {
+                    val stepDelta = computeSteppedCursorOffset(afterProbe, 0, 0, delta)
+                    if (stepDelta > 0) {
+                        val docTarget = lastEditorSelStart + stepDelta
+                        lastProgrammaticIcMutationUptimeMs = SystemClock.uptimeMillis()
+                        if (runCatching { ic.setSelection(docTarget, docTarget) }.getOrDefault(false)) {
+                            lastEditorSelStart = docTarget
+                            lastEditorSelEnd = docTarget
+                            return true
+                        }
+                    }
+                }
+
+                val maxSafeSteps = if (afterProbe == null || afterProbe.length <= 12) 1 else abs(delta).coerceAtMost(4)
+                var movedAny = false
+                for (step in 0 until maxSafeSteps) {
+                    if (!sendCursorDpadKey(KeyEvent.KEYCODE_DPAD_RIGHT, select = false)) break
+                    movedAny = true
+                }
+                return movedAny
+            }
         }
+
+        val keyCode = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        var movedAny = false
+        repeat(abs(delta).coerceAtMost(4)) {
+            if (sendCursorDpadKey(keyCode, select = select)) movedAny = true
+        }
+        return movedAny
     }
 
     internal fun makeKeyButton(
