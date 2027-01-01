@@ -47,6 +47,27 @@ object BinaryMmapLexicon {
     @Volatile
     private var bigramOffset: Int = 0
 
+    fun isMappedHealthy(): Boolean = mappedBuffer != null && bigramCount > 0
+
+    fun mapFileDirectly(binFile: java.io.File): Boolean {
+        synchronized(this) {
+            return try {
+                java.io.RandomAccessFile(binFile, "r").use { raf ->
+                    val buf = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0L, raf.length())
+                    buf.order(ByteOrder.LITTLE_ENDIAN)
+                    if (buf.capacity() >= 32 && buf.getInt(0) == MAGIC_CTB2 && buf.getInt(4) == 1) {
+                        bigramCount = buf.getInt(8)
+                        bigramOffset = buf.getInt(12)
+                        mappedBuffer = buf
+                        true
+                    } else false
+                }
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
     fun ensureMapped(context: Context): Boolean {
         if (mappedBuffer != null) return true
         synchronized(this) {

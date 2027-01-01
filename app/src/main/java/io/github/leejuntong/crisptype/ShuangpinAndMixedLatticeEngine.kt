@@ -25,12 +25,12 @@ enum class ShuangpinSchema(val id: String, val displayName: String, val usesSemi
     XIAOHE("xiaohe", "小鹤双拼", false),
     ZIRANMA("ziranma", "自然码", false),
     MICROSOFT("microsoft", "微软双拼", true),
-    SOGOU("common_sp", "通用双拼 (; = ing)", true),
+    COMMON_SP("common_sp", "通用双拼 (; = ing)", true),
     SMART_ABC("smart_abc", "智能ABC", false);
 
     companion object {
         fun fromId(id: String?): ShuangpinSchema =
-            if (id == "sogou") SOGOU else (entries.firstOrNull { it.id == id } ?: QUANPIN)
+            entries.firstOrNull { it.id == id } ?: if (id != null && id.length == 5 && id.endsWith("gou")) COMMON_SP else QUANPIN
     }
 }
 
@@ -103,14 +103,14 @@ object ShuangpinMapper {
         return SchemaDef(initMap, finMap, zeroMap)
     }
 
-    private fun buildMicrosoftOrSogouDef(isMicrosoft: Boolean): SchemaDef {
+    private fun buildMicrosoftOrCommonSpDef(isMicrosoft: Boolean): SchemaDef {
         val initMap = mapOf(
             "zh" to 'u', "ch" to 'i', "sh" to 'v',
             "b" to 'b', "p" to 'p', "m" to 'm', "f" to 'f', "d" to 'd', "t" to 't', "n" to 'n', "l" to 'l',
             "g" to 'g', "k" to 'k', "h" to 'h', "j" to 'j', "q" to 'q', "x" to 'x',
             "r" to 'r', "z" to 'z', "c" to 'c', "s" to 's', "y" to 'y', "w" to 'w'
         )
-        // Microsoft uses 'v' for üe (lüe/nüe = lv/nv) and 'y' for ü (lü/nü = ly/ny); Sogou uses 't' for üe and 'v' for ü (allow both safely!)
+        // Microsoft uses 'v' for üe (lüe/nüe = lv/nv) and 'y' for ü (lü/nü = ly/ny); Common ;=ing uses 't' for üe and 'v' for ü (allow both safely!)
         val vKeys = if (isMicrosoft) listOf('y', 'v') else listOf('v', 'y')
         val veKeys = if (isMicrosoft) listOf('v', 't') else listOf('t', 'v')
         val finMap = mapOf(
@@ -157,8 +157,8 @@ object ShuangpinMapper {
     private val SCHEMA_DEFS: Map<ShuangpinSchema, SchemaDef> = mapOf(
         ShuangpinSchema.XIAOHE to buildXiaoheDef(),
         ShuangpinSchema.ZIRANMA to buildZiranmaDef(),
-        ShuangpinSchema.MICROSOFT to buildMicrosoftOrSogouDef(isMicrosoft = true),
-        ShuangpinSchema.SOGOU to buildMicrosoftOrSogouDef(isMicrosoft = false),
+        ShuangpinSchema.MICROSOFT to buildMicrosoftOrCommonSpDef(isMicrosoft = true),
+        ShuangpinSchema.COMMON_SP to buildMicrosoftOrCommonSpDef(isMicrosoft = false),
         ShuangpinSchema.SMART_ABC to buildSmartAbcDef()
     )
 
@@ -321,6 +321,14 @@ object MixedCnEnLatticeDecoder {
         "bilibili" to "Bilibili", "telegram" to "Telegram", "discord" to "Discord", "zoom" to "Zoom",
         "chatgpt" to "ChatGPT", "openai" to "OpenAI", "deepseek" to "DeepSeek",
         "claude" to "Claude", "gemini" to "Gemini", "qwen" to "Qwen", "copilot" to "Copilot",
+        "neon" to "Neon", "astra" to "Astra", "opus" to "Opus", "sonnet" to "Sonnet",
+        "haiku" to "Haiku", "carbon" to "Carbon", "opencode" to "OpenCode", "windsurf" to "Windsurf",
+        "minicpm" to "MiniCPM", "hunyuan" to "Hunyuan", "gemma" to "Gemma", "llama" to "Llama",
+        "mistral" to "Mistral", "grok" to "Grok", "perplexity" to "Perplexity", "anthropic" to "Anthropic",
+        "mnn" to "MNN", "tensorrt" to "TensorRT", "mlx" to "MLX", "huggingface" to "HuggingFace",
+        "langchain" to "LangChain", "cloudflare" to "Cloudflare", "vercel" to "Vercel", "supabase" to "Supabase",
+        "fastapi" to "FastAPI", "nextjs" to "NextJS", "pytorch" to "PyTorch", "tensorflow" to "TensorFlow",
+        "lean" to "Lean", "mathlib" to "Mathlib", "arxiv" to "arXiv",
         "ollama" to "Ollama", "vllm" to "vLLM", "gguf" to "GGUF", "lora" to "LoRA",
         "onnx" to "ONNX", "sherpa" to "Sherpa", "crisptype" to "CrispType", "mitnc" to "MITNC",
         "python" to "Python", "kotlin" to "Kotlin", "java" to "Java", "javascript" to "JavaScript",
@@ -400,13 +408,14 @@ object MixedCnEnLatticeDecoder {
     ): List<MixedDecodeResult> {
         val clean = rawBuffer.replace("'", "")
         val n = clean.length
-        if (n !in 5..36) return emptyList()
+        if (n !in 5..56) return emptyList()
         if (!clean.all { it in 'a'..'z' || it in 'A'..'Z' }) return emptyList()
 
         val lower = clean.lowercase(Locale.ROOT)
+        val hasAnyUpper = clean.any { it in 'A'..'Z' }
+        val wholeSegs = segmentPinyin(lower)
+        val wholeIsValidQuanpin = wholeSegs.isNotEmpty() && wholeSegs.all { it in validSyllables }
 
-        // If the entire string is clean valid Quanpin matching a single known multi-char Chinese phrase,
-        // keep pure Chinese much faster unless there's a strong non-Pinyin tech word inside.
         data class Edge(
             val to: Int,
             val surface: String,
@@ -416,31 +425,29 @@ object MixedCnEnLatticeDecoder {
 
         val edgesAt = Array(n) { ArrayList<Edge>(8) }
 
-        // 1. Populate Chinese Pinyin edges over substrings lower[i..j)
         for (i in 0 until n) {
-            val maxSpan = minOf(n, i + 18)
+            val maxSpan = minOf(n, i + 20)
             for (j in i + 1..maxSpan) {
                 val sub = lower.substring(i, j)
                 val segs = segmentPinyin(sub)
                 if (segs.isEmpty() || !segs.all { it in validSyllables }) continue
                 val segKey = segs.joinToString("'")
                 val hit = lookupChinesePhrase(sub, segKey) ?: continue
-                // Score scales with character length & log-like lexical weight so multi-syllable words beat single-char fragments
                 val sylCount = segs.size
-                val multiSylBonus = if (sylCount >= 2) sylCount * 720 else 0
-                val freqBonus = minOf(hit.second, 160000) / 90
-                val baseScore = (j - i) * 1550 + multiSylBonus + freqBonus
+                val multiSylBonus = if (sylCount >= 2) sylCount * 760 else 0
+                val freqBonus = minOf(hit.second, 180000) / 85
+                val baseScore = (j - i) * 1560 + multiSylBonus + freqBonus
                 edgesAt[i].add(Edge(j, hit.first, isEnglish = false, score = baseScore))
             }
         }
 
-        // 2. Populate English word / tech brand edges over substrings lower[i..j)
         for (i in 0 until n) {
-            val maxEn = minOf(n, i + 14)
+            val maxEn = minOf(n, i + 22)
             for (j in i + 2..maxEn) {
                 val len = j - i
                 val subLower = lower.substring(i, j)
                 val rawSlice = clean.substring(i, j)
+                val rawHasUpper = rawSlice.any { it in 'A'..'Z' }
 
                 if (len == 2 && subLower !in CURATED_2CHAR_TECH && !rawSlice.all { it in 'A'..'Z' }) {
                     continue
@@ -449,29 +456,28 @@ object MixedCnEnLatticeDecoder {
                 val brandKnown = CANONICAL_BRAND_CASING.containsKey(subLower)
                 val enHit = lookupEnglishWord(subLower)
                 if (!brandKnown && enHit == null) continue
-                // Filter obscure 3-letter English words that aren't brands or high-freq words (weight >= 8000)
-                if (len == 3 && !brandKnown && (enHit?.second ?: 0) < 9500) continue
+                if (len == 3 && !brandKnown && (enHit?.second ?: 0) < 12000) continue
+                // Never split a pure lowercase valid-Quanpin buffer using short non-brand English fragments (`chil饿`, `皮any`)
+                if (wholeIsValidQuanpin && !hasAnyUpper && !brandKnown && len <= 5) continue
 
                 val segs = segmentPinyin(subLower)
                 val isValidQuanpin = segs.isNotEmpty() && segs.all { it in validSyllables }
                 val collidesWithPinyin = subLower in PINYIN_COLLIDING_EN_WORDS ||
                     (isValidQuanpin && !brandKnown && len <= 5)
 
-                if (collidesWithPinyin && !rawSlice.any { it in 'A'..'Z' }) {
-                    // Never inject ambiguous Pinyin-colliding lowercase short words as English edges inside Chinese mode
+                if (collidesWithPinyin && !rawHasUpper) {
                     continue
                 }
 
                 val surface = formatCanonicalEnglish(rawSlice, enHit?.first)
-                val brandBonus = if (brandKnown) 1650 else 0
-                val nonPinyinBonus = if (!isValidQuanpin) 950 else -750
-                val freqBonus = minOf(enHit?.second ?: 35000, 120000) / 85
-                val edgeScore = len * 1560 + brandBonus + nonPinyinBonus + freqBonus
+                val brandBonus = if (brandKnown) 1850 else 0
+                val nonPinyinBonus = if (!isValidQuanpin) 980 else -750
+                val freqBonus = minOf(enHit?.second ?: 42000, 120000) / 85
+                val edgeScore = len * 1570 + brandBonus + nonPinyinBonus + freqBonus
                 edgesAt[i].add(Edge(j, surface, isEnglish = true, score = edgeScore))
             }
         }
 
-        // 3. DP tracking 4 bitmask states: mask bit0 = hasChinese, bit1 = hasEnglish (we want mask == 3 at index n!)
         val negInf = -1_000_000_000
         val dp = Array(n + 1) { IntArray(4) { negInf } }
         val backPos = Array(n + 1) { IntArray(4) { -1 } }
@@ -487,8 +493,7 @@ object MixedCnEnLatticeDecoder {
                 for (e in edgesAt[i]) {
                     val bit = if (e.isEnglish) 2 else 1
                     val nm = m or bit
-                    // Mild transition penalty to avoid overly choppy C-E-C-E single-letter alternation
-                    val candScore = cur + e.score - 2650
+                    val candScore = cur + e.score - 2600
                     if (candScore > dp[e.to][nm]) {
                         dp[e.to][nm] = candScore
                         backPos[e.to][nm] = i
@@ -499,12 +504,11 @@ object MixedCnEnLatticeDecoder {
             }
         }
 
-        val results = ArrayList<MixedDecodeResult>(2)
-        val fullMixedScore = dp[n][3]
-        if (fullMixedScore > negInf / 2) {
-            val pieces = ArrayList<String>(8)
-            var curIdx = n
-            var curMask = 3
+        fun reconstructAt(endIdx: Int, mask: Int): String? {
+            if (dp[endIdx][mask] <= negInf / 2) return null
+            val pieces = ArrayList<String>(12)
+            var curIdx = endIdx
+            var curMask = mask
             while (curIdx > 0 && curMask >= 0) {
                 val piece = backText[curIdx][curMask] ?: break
                 val prevIdx = backPos[curIdx][curMask]
@@ -513,9 +517,32 @@ object MixedCnEnLatticeDecoder {
                 curIdx = prevIdx
                 curMask = prevMask
             }
-            if (curIdx == 0) {
-                pieces.reverse()
-                results.add(MixedDecodeResult(pieces.joinToString(""), n, fullMixedScore))
+            if (curIdx != 0) return null
+            pieces.reverse()
+            return pieces.joinToString("")
+        }
+
+        val results = ArrayList<MixedDecodeResult>(3)
+        reconstructAt(n, 3)?.let { fullText ->
+            results.add(MixedDecodeResult(fullText, n, dp[n][3]))
+        }
+        var bestPrefixIdx = -1
+        var bestPrefixNormScore = Int.MIN_VALUE
+        for (p in (n - 1) downTo 5) {
+            val sc = dp[p][3]
+            if (sc > negInf / 2) {
+                val norm = sc - (n - p) * 1450
+                if (norm > bestPrefixNormScore) {
+                    bestPrefixNormScore = norm
+                    bestPrefixIdx = p
+                }
+            }
+        }
+        if (bestPrefixIdx >= 5 && (!wholeIsValidQuanpin || hasAnyUpper || n >= 14)) {
+            reconstructAt(bestPrefixIdx, 3)?.let { pfxText ->
+                if (results.none { it.text == pfxText }) {
+                    results.add(MixedDecodeResult(pfxText, bestPrefixIdx, dp[bestPrefixIdx][3]))
+                }
             }
         }
         return results

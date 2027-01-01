@@ -35,7 +35,7 @@ object DisfluencyOptimizer {
         "([0-9一二三四五六七八九十两半]+[点号月日天个次份])[，,、。\\s]*(?:呃|嗯|啊|额|哦)*[，,、。\\s]*(?:不对|不是|说错了|应该是)[，,、。\\s]*([0-9一二三四五六七八九十两半]+[点号月日天个次份])"
     )
     private val SELF_REPAIR_REL_DAY_RE = Regex(
-        "(今天|明天|后天|昨天|上午|下午|晚上)[，,、。\\s]*(?:呃|嗯|啊|额|哦)*[，,、。\\s]*(?:不对|不是|说错了|应该是)[，,、。\\s]*(今天|明天|后天|昨天|上午|下午|晚上)"
+        "(今天|明天|后天|昨天|上午|下午|晚上)(?:[，,、。\\s]*(?:呃|嗯|啊|额|哦)*[，,、。\\s]*(?:不对|说错了|应该是)|(?:[，,、。\\s]+|(?:呃|嗯|啊|额|哦)+)[，,、。\\s]*不是)[，,、。\\s]*(今天|明天|后天|昨天|上午|下午|晚上)"
     )
 
     private val HEDGE_CLUSTER_RE = Regex(
@@ -71,7 +71,7 @@ object DisfluencyOptimizer {
         "(?<=(?:^|[，,。！？!?\\s])(?:我|你|他|她|它|我们|你们|他们|这|那|这个|那个))[，,、\\s]*[呃嗯诶欸]+[，,、\\s]*"
     )
     private val VOCAL_BOUNDARY_RE = Regex("(?:^|(?<=[，,。！？!?、\\s]))[呃嗯额诶欸]+[，,、\\s]*")
-    private val VOCAL_INLINE_EH_RE = Regex("(?!呃逆)呃+[，,、\\s]*")
+    private val VOCAL_INLINE_EH_RE = Regex("(?<![打嗝])(?!呃逆)呃+[，,、\\s]*")
     private val VOCAL_INLINE_EI_RE = Regex("[诶欸]+[，,、\\s]*")
 
     // 2. Inline `嗯`: preserve standalone affirmative ("嗯" / "嗯，好的" / "嗯对") at start, strip everywhere mid-clause ("我嗯觉得" -> "我觉得")
@@ -83,7 +83,7 @@ object DisfluencyOptimizer {
 
     // 3. Inline `额` with full dictionary guard (`金额/名额/额度/额外/额头/超额/份额/限额/全额/差额/定额/配额/税额/余额/面额/巨额/高额/小额/总额/数额/足额/空额/匾额/烂额/加额/扶额`)
     private val VOCAL_INLINE_E_FOREHEAD_GUARDED_RE = Regex(
-        "(?<![金名超份限全差定配税余面巨高小总数足空匾扁牌横烂加扶抚低满缺营业成交销售投资贷款])[额]+(?![度外头满骨角叶济尔敏])[，,、\\s]*"
+        "(?<![大白金名超份限全差定配税余面巨高小总数足空匾扁牌横烂加扶抚低满缺营业成交销售投资贷款])[额]+(?![温枪虎度外头满骨角叶济尔敏吉])[，,、\\s]*"
     )
 
     // 4. Inline `唔` (only stripped when Cantonese `yue` is NOT active, since `唔` means "not" in Cantonese!)
@@ -126,6 +126,8 @@ object DisfluencyOptimizer {
         "npu" to "NPU", "ram" to "RAM", "rom" to "ROM", "pro" to "Pro",
         "ultra" to "Ultra", "lean" to "Lean", "crisptype" to "CrispType",
         "deepseek" to "DeepSeek", "gemini" to "Gemini", "claude" to "Claude",
+        "neon" to "Neon", "astra" to "Astra", "opus" to "Opus", "sonnet" to "Sonnet",
+        "haiku" to "Haiku", "carbon" to "Carbon", "opencode" to "OpenCode", "windsurf" to "Windsurf", "mnn" to "MNN",
         "chatgpt" to "ChatGPT", "openai" to "OpenAI", "cursor" to "Cursor",
         "copilot" to "Copilot", "ollama" to "Ollama", "vllm" to "vLLM",
         "lora" to "LoRA", "gguf" to "GGUF", "agent" to "Agent",
@@ -141,7 +143,13 @@ object DisfluencyOptimizer {
         Regex("\\b(?:dooc|doc)\\s+container\\b", RegexOption.IGNORE_CASE) to "Docker container",
         Regex("开个\\s*(?:口\\s*)?review(?:view)?", RegexOption.IGNORE_CASE) to "开个 code review",
         Regex("(?<![A-Za-z])deep\\s*(?:seek|sick)(?![A-Za-z])", RegexOption.IGNORE_CASE) to "DeepSeek",
-        Regex("(?<![A-Za-z])chat\\s*g\\s*p\\s*t(?![A-Za-z])", RegexOption.IGNORE_CASE) to "ChatGPT"
+        Regex("(?<![A-Za-z])chat\\s*g\\s*p\\s*t(?![A-Za-z])", RegexOption.IGNORE_CASE) to "ChatGPT",
+        Regex("(?:尼昂|霓昂|妮昂)") to "Neon",
+        Regex("(?<=觉得|用|测试|加上|或者|和|比)霓虹(?=加上|或者|和|比|好用|顺手|模型)") to "Neon",
+        Regex("(?:阿斯特拉|亚斯特拉)") to "Astra",
+        Regex("(?:欧帕斯|奥普斯|欧普斯)") to "Opus",
+        Regex("(?:温瑟夫|温斯夫)") to "Windsurf",
+        Regex("(?:欧本扣德|欧朋扣德)") to "OpenCode"
     )
 
     private val CJK_TO_LATIN_RE = Regex("([\\u4e00-\\u9fff])([A-Za-z0-9])")

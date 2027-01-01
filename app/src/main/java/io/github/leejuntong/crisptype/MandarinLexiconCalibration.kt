@@ -24,6 +24,14 @@ internal object MandarinLexiconCalibration {
     )
 
     val ARCHAIC_DEMOTE_WEIGHTS: Map<Pair<String, String>, Int> = mapOf(
+        ("chi'le" to "敕勒") to 1800,
+        ("ce'shi" to "侧室") to 1600,
+        ("ce'shi" to "策士") to 4200,
+        ("yi'yi" to "熠熠") to 2200,
+        ("she'ji" to "社稷") to 3400,
+        ("shang'dong" to "上东") to 3200,
+        ("bian'yi" to "便宜") to 900,
+        ("lao'shi" to "老实") to 36000,
         ("chong" to "种") to 600,
         ("dai" to "大") to 950,
         ("di" to "的") to 1800,
@@ -122,6 +130,42 @@ internal object MandarinLexiconCalibration {
     }
 
     val CORE_MANDARIN_PHRASE_WEIGHTS: Map<Pair<String, String>, Int> = mapOf(
+        ("chi'le" to "吃了") to 158000,
+        ("mai'le" to "买了") to 145000,
+        ("qu'le" to "去了") to 145000,
+        ("lai'le" to "来了") to 152000,
+        ("hao'le" to "好了") to 156000,
+        ("suan'le" to "算了") to 146000,
+        ("hao'kan" to "好看") to 156000,
+        ("hen'kuai" to "很快") to 152000,
+        ("ce'shi" to "测试") to 162000,
+        ("yi'yi" to "意义") to 156000,
+        ("she'ji" to "设计") to 158000,
+        ("pian'yi" to "便宜") to 156000,
+        ("bian'yi" to "编译") to 142000,
+        ("bian'yi" to "变异") to 140000,
+        ("shang'dong" to "上冻") to 54000,
+        ("lao'shi" to "老师") to 176000,
+        ("li'shi" to "历史") to 162000,
+        ("lin'shi" to "临时") to 142000,
+        ("yuan'lai" to "原来") to 172000,
+        ("wo'jue'de" to "我觉得") to 178000,
+        ("hao'yong" to "好用") to 160000,
+        ("hao'yong'duo'le" to "好用多了") to 172000,
+        ("jia'shang" to "加上") to 148000,
+        ("wo'zai'yong" to "我在用") to 162000,
+        ("xie'dai'ma" to "写代码") to 154000,
+        ("zen'me'ban" to "怎么办") to 172000,
+        ("xian'cheng" to "线程") to 132000,
+        ("xian'cheng" to "现成") to 138000,
+        ("yu'liao" to "语料") to 128000,
+        ("yu'liao" to "预料") to 136000,
+        ("yin'li" to "引理") to 124000,
+        ("yin'li" to "引力") to 134000,
+        ("shang'jie" to "上界") to 124000,
+        ("shang'jie" to "上街") to 130000,
+        ("shou'lian" to "收敛") to 132000,
+        ("shou'lian" to "手链") to 128000,
         ("an'jian" to "按键") to 48000,
         ("ban'li" to "办理") to 58000,
         ("bao'liu" to "保留") to 56000,
@@ -427,11 +471,15 @@ internal object MandarinLexiconCalibration {
         }
     }
 
+    private val RARE_CLASSICAL_MORPHEME_CHARS: Set<Char> =
+        "敕熠稷嫡庶妾婢妃嫔朕陛薨诰祠祀祭祷禅衲僧妖魔仙侠剑诀斩煞噬魂魄尸棺墓冢殿阁亭轩廊榭舫斋庵寺阙卿相侯爵禄俸赋徭兵戈甲胄旌烽燧塞漠胡虏夷狄蛮戎羌羯氐契".toSet()
+
     fun calibrateBuiltInCnWeight(
         pySegmented: String,
         word: String,
         rawWeight: Int,
-        isOnlineHotwordFeed: Boolean = false
+        isOnlineHotwordFeed: Boolean = false,
+        isPrecalibratedMmap: Boolean = false
     ): Int? {
         if (word.isEmpty()) return null
         if (word.length >= 2) {
@@ -466,7 +514,7 @@ internal object MandarinLexiconCalibration {
 
         CORE_MANDARIN_PHRASE_WEIGHTS[key]?.let { coreWt ->
             val baseNatural = when {
-                rawWeight >= 52_000 && rawWeight % 500 == 0 -> 0
+                !isPrecalibratedMmap && rawWeight >= 52_000 && rawWeight % 500 == 0 -> 0
                 isOnlineHotwordFeed -> rawWeight.coerceAtMost(22_000)
                 else -> rawWeight
             }
@@ -476,9 +524,20 @@ internal object MandarinLexiconCalibration {
         if (key in BRAND_EXEMPT_KEYS) return rawWeight
         if (isOnlineHotwordFeed) return rawWeight.coerceAtMost(22_000)
 
-        if (word.length >= 2 && rawWeight >= 52_000 && rawWeight % 500 == 0) {
-            return 16_000 + (rawWeight - 52_000) / 10
+        var adjusted = if (!isPrecalibratedMmap && word.length >= 2 && rawWeight >= 52_000 && rawWeight % 500 == 0) {
+            16_000 + (rawWeight - 52_000) / 10
+        } else {
+            rawWeight
         }
-        return rawWeight
+        if (word.length >= 2) {
+            var rareCnt = 0
+            for (ch in word) if (ch in RARE_CLASSICAL_MORPHEME_CHARS) rareCnt++
+            if (rareCnt >= 2) {
+                adjusted = adjusted.coerceAtMost(2_600)
+            } else if (rareCnt == 1 && adjusted < 45_000) {
+                adjusted = max(900, adjusted / 4)
+            }
+        }
+        return adjusted
     }
 }

@@ -60,6 +60,7 @@ class HyperOsKeyCapView(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isPressedDown = false
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var downX = 0f
     private var downY = 0f
     private var holdConsumed = false
@@ -542,9 +543,30 @@ class HyperOsKeyCapView(
         subPaint.textAlign = Paint.Align.CENTER
     }
 
+    private fun drawKeyPressMagnifierBubble(canvas: Canvas) {
+        val w = width.toFloat()
+        if (w <= 2f) return
+        val bubbleW = (w * 1.24f).coerceIn(dp(36f), dp(54f))
+        val bubbleH = dp(48f)
+        val cx = w / 2f
+        val topY = -bubbleH + dp(4f)
+        floatRect.set(cx - bubbleW / 2f, topY, cx + bubbleW / 2f, topY + bubbleH)
+        floatBgPaint.color = if (isDarkTheme) Color.parseColor("#3A3F4B") else Color.WHITE
+        floatHaloPaint.color = if (isDarkTheme) Color.parseColor("#55FFFFFF") else Color.parseColor("#22000000")
+        floatHaloPaint.strokeWidth = dp(1.1f)
+        canvas.drawRoundRect(floatRect, dp(10f), dp(10f), floatBgPaint)
+        canvas.drawRoundRect(floatRect, dp(10f), dp(10f), floatHaloPaint)
+        floatTextPaint.color = if (isDarkTheme) Color.WHITE else Color.parseColor("#111827")
+        floatTextPaint.textSize = sp(23f * fontScale)
+        val fm = floatTextPaint.fontMetrics
+        val textBase = floatRect.centerY() - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(primaryText, cx, textBase, floatTextPaint)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
                 isPressedDown = true
                 holdConsumed = false
                 dragUpProgress = 0f
@@ -558,8 +580,14 @@ class HyperOsKeyCapView(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val dy = event.y - downY
-                val dx = event.x - downX
+                val pIdx = if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+                    event.findPointerIndex(activePointerId)
+                } else 0
+                if (pIdx < 0) return true
+                val curX = event.getX(pIdx)
+                val curY = event.getY(pIdx)
+                val dy = curY - downY
+                val dx = curX - downX
                 if (!holdConsumed && onSwipeUpOrHold != null && swipePreviewSymbol.isNotEmpty()) {
                     if (dy < -dp(3.5f) && abs(dy) > abs(dx) * 0.90f) {
                         dragUpProgress = ((-dy - dp(3.5f)) / dp(17.5f)).coerceIn(0f, 1f)
@@ -581,9 +609,34 @@ class HyperOsKeyCapView(
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!holdConsumed && isPressedDown) {
+                    holdConsumed = true
+                    isPressedDown = false
                     mainHandler.removeCallbacks(longPressRunnable)
                     dragUpProgress = 0f
+                    invalidate()
                     onTap?.invoke()
+                }
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val liftedIdx = event.actionIndex
+                val liftedId = event.getPointerId(liftedIdx)
+                if (liftedId == activePointerId) {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    val wasPressed = isPressedDown
+                    isPressedDown = false
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    dragUpProgress = 0f
+                    invalidate()
+                    if (!holdConsumed && wasPressed) {
+                        holdConsumed = true
+                        val slop = dp(26f)
+                        val lx = event.getX(liftedIdx)
+                        val ly = event.getY(liftedIdx)
+                        if (lx in -slop..(width + slop) && ly in -slop..(height + slop)) {
+                            onTap?.invoke()
+                        }
+                    }
                 }
                 return true
             }
@@ -591,9 +644,11 @@ class HyperOsKeyCapView(
                 mainHandler.removeCallbacks(longPressRunnable)
                 val wasPressed = isPressedDown
                 isPressedDown = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 dragUpProgress = 0f
                 invalidate()
                 if (!holdConsumed && wasPressed) {
+                    holdConsumed = true
                     val slop = dp(26f)
                     val insideExtended = event.x in -slop..(width + slop) && event.y in -slop..(height + slop)
                     if (insideExtended) {
@@ -605,6 +660,7 @@ class HyperOsKeyCapView(
             MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(longPressRunnable)
                 isPressedDown = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 dragUpProgress = 0f
                 invalidate()
                 return true

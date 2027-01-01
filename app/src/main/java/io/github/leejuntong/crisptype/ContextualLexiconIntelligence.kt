@@ -12,8 +12,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 /**
@@ -44,6 +46,13 @@ object ContextualLexiconIntelligence {
     )
 
     val SLM_PRESETS_2026: List<LocalSlmPreset> = listOf(
+        LocalSlmPreset(
+            modelId = "mnn-pocket-0.3b",
+            displayTitle = "MNN-Pocket-0.3B (超轻极速 · 173MB INT4)",
+            ggufHint = "MNN-Pocket-0.3B-Instruct-Q4_K_M.gguf",
+            ramBudget = "~228 MB",
+            bestFor = "旗舰与中端机型常驻后台瞬时同音消歧、零感知口癖清洗"
+        ),
         LocalSlmPreset(
             modelId = "minicpm5-1b",
             displayTitle = "MiniCPM5-1B (推荐 · 端侧均衡首选)",
@@ -88,7 +97,7 @@ object ContextualLexiconIntelligence {
         val preset = SLM_PRESETS_2026.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) }
             ?: SLM_PRESETS_2026.first()
         val hostAddr = "127.0.0.1"
-        return "llama-server -m ${preset.ggufHint} --alias ${preset.modelId} --host $hostAddr --port 8080 -c 1024 -t 4"
+        return "llama-server -m ${preset.ggufHint} --alias ${preset.modelId} --host $hostAddr --port 8080 --ctx-size 1024 -ngl 99 --reasoning-budget 0 -t 4"
     }
 
     data class EditorContextSnapshot(
@@ -135,18 +144,35 @@ object ContextualLexiconIntelligence {
 
     private data class SessionTermStamp(
         val term: String,
+        val packageName: String,
         val timestampMs: Long
     )
+
+    @Volatile
+    var lexiconWordValidator: ((String) -> Boolean)? = null
 
     private val sessionRingLock = Any()
     private val recentSessionTerms = ArrayDeque<SessionTermStamp>(96)
     private const val SESSION_TTL_MS = 6L * 60L * 1000L
     private const val MAX_SESSION_TERMS = 80
 
-    private val asyncSlmExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "CrispType-SlmContextRerank").apply { isDaemon = true }
-    }
+    private val asyncSlmExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(2),
+        { r -> Thread(r, "CrispType-SlmContextRerank").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardOldestPolicy()
+    )
     private val slmRerankCache = ConcurrentHashMap<String, String>()
+
+    private fun isValidCacheTerm(term: String): Boolean {
+        if (term.length !in 2..5 || term in STOP_GRAMS) return false
+        if (term in KNOWN_DOMAIN_WORDS || term in HIGH_VALUE_COMPOUNDS) return true
+        val validator = lexiconWordValidator
+        return validator?.invoke(term) ?: false
+    }
 
     fun clearSessionMemory() {
         synchronized(sessionRingLock) {
@@ -155,7 +181,11 @@ object ContextualLexiconIntelligence {
         slmRerankCache.clear()
     }
 
-    fun recordCommittedContext(committedText: String, isIncognito: Boolean) {
+    fun recordCommittedContext(
+        committedText: String,
+        isIncognito: Boolean,
+        packageName: String = ""
+    ) {
         if (isIncognito || committedText.isBlank()) return
         val now = System.currentTimeMillis()
         val extracted = extractSalientCjkTerms(committedText, maxTerms = 12)
@@ -163,8 +193,8 @@ object ContextualLexiconIntelligence {
         synchronized(sessionRingLock) {
             pruneExpiredSessionTermsLocked(now)
             for (term in extracted) {
-                recentSessionTerms.removeAll { it.term == term }
-                recentSessionTerms.addLast(SessionTermStamp(term, now))
+                recentSessionTerms.removeAll { it.term == term && it.packageName == packageName }
+                recentSessionTerms.addLast(SessionTermStamp(term, packageName, now))
                 while (recentSessionTerms.size > MAX_SESSION_TERMS) {
                     recentSessionTerms.removeFirst()
                 }
@@ -178,13 +208,17 @@ object ContextualLexiconIntelligence {
         }
     }
 
-    private fun snapshotSessionTerms(): Set<String> {
+    private fun snapshotSessionTerms(packageName: String = ""): Set<String> {
         val now = System.currentTimeMillis()
         synchronized(sessionRingLock) {
             pruneExpiredSessionTermsLocked(now)
             if (recentSessionTerms.isEmpty()) return emptySet()
             val out = HashSet<String>(recentSessionTerms.size)
-            for (item in recentSessionTerms) out.add(item.term)
+            for (item in recentSessionTerms) {
+                if (item.packageName == packageName) {
+                    out.add(item.term)
+                }
+            }
             return out
         }
     }
@@ -196,36 +230,43 @@ object ContextualLexiconIntelligence {
         val inputType = info.inputType
         val cls = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
+        if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) {
+            return true
+        }
         if (cls == InputType.TYPE_CLASS_TEXT) {
             if (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                 variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_URI ||
+                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
             ) {
                 return true
             }
-        } else if (cls == InputType.TYPE_CLASS_NUMBER &&
-            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val hintLower = "${info.hintText ?: ""} ${info.privateImeOptions ?: ""}".lowercase()
+        if (hintLower.contains("password") || hintLower.contains("passcode") ||
+            hintLower.contains("otp") || hintLower.contains("pin") ||
+            hintLower.contains("密码") || hintLower.contains("验证码")
         ) {
             return true
         }
         return false
     }
 
-    /**
-     * Captures surrounding editor context around the active cursor while stripping
-     * any in-flight inline composing preedit text so only committed user context is analyzed.
-     */
     fun captureEditorContext(
         ic: InputConnection?,
         editorInfo: EditorInfo?,
         incognitoPref: Boolean,
         contextualEnabled: Boolean,
         activePreeditDisplay: String = "",
-        activePreeditLen: Int = 0
+        activePreeditLen: Int = 0,
+        packageName: String = ""
     ): EditorContextSnapshot {
         if (!contextualEnabled) return EditorContextSnapshot.EMPTY
         if (isSensitiveEditor(editorInfo, incognitoPref)) return EditorContextSnapshot.EMPTY_INCOGNITO
-        if (ic == null) return buildSnapshotFromStrings("", "")
+        val pkg = packageName.ifEmpty { editorInfo?.packageName.orEmpty() }
+        if (ic == null) return buildSnapshotFromStrings("", "", pkg)
 
         val fetchBeforeLen = 128 + activePreeditLen.coerceIn(0, 64)
         val rawBefore = try {
@@ -242,7 +283,7 @@ object ContextualLexiconIntelligence {
         val cleanBefore = stripTrailingPreedit(rawBefore, activePreeditDisplay, activePreeditLen)
             .takeLast(120)
         val cleanAfter = rawAfter.take(36)
-        return buildSnapshotFromStrings(cleanBefore, cleanAfter)
+        return buildSnapshotFromStrings(cleanBefore, cleanAfter, pkg)
     }
 
     private fun stripTrailingPreedit(
@@ -251,19 +292,32 @@ object ContextualLexiconIntelligence {
         activePreeditLen: Int
     ): String {
         if (rawBefore.isEmpty()) return ""
-        if (activePreeditDisplay.isNotEmpty() && rawBefore.endsWith(activePreeditDisplay)) {
-            return rawBefore.dropLast(activePreeditDisplay.length)
-        }
-        if (activePreeditLen > 0 && rawBefore.length >= activePreeditLen) {
+        if (activePreeditDisplay.isNotEmpty()) {
+            if (rawBefore.endsWith(activePreeditDisplay)) {
+                return rawBefore.dropLast(activePreeditDisplay.length)
+            }
+            if (activePreeditDisplay.length >= 2) {
+                val prevPreedit = activePreeditDisplay.dropLast(1)
+                if (rawBefore.endsWith(prevPreedit)) {
+                    return rawBefore.dropLast(prevPreedit.length)
+                }
+            }
+        } else if (activePreeditLen > 0 && rawBefore.length >= activePreeditLen) {
             val tail = rawBefore.takeLast(activePreeditLen)
-            if (tail.all { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' || it == ' ' }) {
+            val preIdx = rawBefore.length - activePreeditLen - 1
+            val cleanCjkOrStartBefore = preIdx < 0 || !(rawBefore[preIdx] in 'a'..'z' || rawBefore[preIdx] in 'A'..'Z')
+            if (cleanCjkOrStartBefore && tail.all { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' }) {
                 return rawBefore.dropLast(activePreeditLen)
             }
         }
         return rawBefore
     }
 
-    fun buildSnapshotFromStrings(beforeText: String, afterText: String): EditorContextSnapshot {
+    fun buildSnapshotFromStrings(
+        beforeText: String,
+        afterText: String,
+        packageName: String = ""
+    ): EditorContextSnapshot {
         val leftTail = extractImmediateLeftCjkTail(beforeText, maxChars = 8)
         val rightHead = extractImmediateRightCjkHead(afterText, maxChars = 6)
         val lastNonSpace = beforeText.lastOrNull { !it.isWhitespace() }
@@ -272,7 +326,7 @@ object ContextualLexiconIntelligence {
         val termCounts = HashMap<String, Int>(48)
         collectWindowTermCounts(beforeText, termCounts, weight = 2)
         collectWindowTermCounts(afterText, termCounts, weight = 1)
-        for (sessTerm in snapshotSessionTerms()) {
+        for (sessTerm in snapshotSessionTerms(packageName)) {
             termCounts[sessTerm] = (termCounts[sessTerm] ?: 0) + 1
         }
 
@@ -340,13 +394,14 @@ object ContextualLexiconIntelligence {
             var j = i
             while (j < text.length && isCjk(text[j])) j++
             val run = text.substring(i, j)
-            if (run.length in 2..4 && run !in STOP_GRAMS) {
+            if (run.length in 2..4 && isValidCacheTerm(run)) {
                 out.add(run)
-            } else if (run.length > 4) {
-                for (len in 2..3) {
+            } else if (run.length >= 3) {
+                val maxSpan = min(4, run.length)
+                for (len in maxSpan downTo 2) {
                     for (k in 0..(run.length - len)) {
                         val sub = run.substring(k, k + len)
-                        if (sub !in STOP_GRAMS && (sub in KNOWN_DOMAIN_WORDS || sub in HIGH_VALUE_COMPOUNDS)) {
+                        if (isValidCacheTerm(sub) && sub !in out) {
                             out.add(sub)
                             if (out.size >= maxTerms) break
                         }
@@ -375,7 +430,7 @@ object ContextualLexiconIntelligence {
                 for (len in 2..maxSpan) {
                     for (k in 0..(run.length - len)) {
                         val sub = run.substring(k, k + len)
-                        if (sub !in STOP_GRAMS) {
+                        if (isValidCacheTerm(sub)) {
                             dest[sub] = (dest[sub] ?: 0) + weight
                         }
                     }
@@ -385,6 +440,18 @@ object ContextualLexiconIntelligence {
         }
     }
 
+    fun containsWholeAsciiWord(haystackLower: String, wordLower: String): Boolean {
+        var idx = haystackLower.indexOf(wordLower)
+        while (idx >= 0) {
+            val leftOk = idx == 0 || !(haystackLower[idx - 1] in 'a'..'z' || haystackLower[idx - 1] in '0'..'9')
+            val end = idx + wordLower.length
+            val rightOk = end >= haystackLower.length || !(haystackLower[end] in 'a'..'z' || haystackLower[end] in '0'..'9')
+            if (leftOk && rightOk) return true
+            idx = haystackLower.indexOf(wordLower, idx + 1)
+        }
+        return false
+    }
+
     private fun computeDomainScores(window: String): Map<SemanticDomain, Int> {
         if (window.isEmpty()) return emptyMap()
         val lower = window.lowercase()
@@ -392,8 +459,10 @@ object ContextualLexiconIntelligence {
         for ((domain, anchors) in DOMAIN_ANCHORS) {
             var hits = 0
             for (anchor in anchors) {
-                if (lower.contains(anchor)) {
-                    hits += if (anchor.length >= 3) 2 else 1
+                val isAsciiAnchor = anchor.all { it.code < 128 }
+                val matched = if (isAsciiAnchor) containsWholeAsciiWord(lower, anchor) else lower.contains(anchor)
+                if (matched) {
+                    hits += if (anchor.length >= 3 || !isAsciiAnchor) 2 else 1
                 }
             }
             if (hits > 0) scores[domain] = hits
@@ -409,7 +478,8 @@ object ContextualLexiconIntelligence {
         word: String,
         snapshot: EditorContextSnapshot,
         fallbackPrevWord: String? = null,
-        staticBigramLookup: ((String, String) -> Int)? = null
+        staticBigramLookup: ((String, String) -> Int)? = null,
+        includeLeftStaticBigram: Boolean = false
     ): Int {
         if (word.isEmpty()) return 0
         var delta = 0
@@ -441,7 +511,7 @@ object ContextualLexiconIntelligence {
             if (tail2.isNotEmpty()) {
                 val c2 = LEFT_COLLOCATION_FOLLOWERS[tail2]?.get(word) ?: 0
                 if (c2 > bestLeftGlue) bestLeftGlue = c2
-                if (staticBigramLookup != null) {
+                if (includeLeftStaticBigram && staticBigramLookup != null) {
                     val m2 = staticBigramLookup(tail2, word)
                     if (m2 > bestLeftGlue) bestLeftGlue = m2
                 }
@@ -452,7 +522,7 @@ object ContextualLexiconIntelligence {
             }
             val c1 = LEFT_COLLOCATION_FOLLOWERS[tail1]?.get(word) ?: 0
             if (c1 > bestLeftGlue) bestLeftGlue = c1
-            if (staticBigramLookup != null) {
+            if (includeLeftStaticBigram && staticBigramLookup != null) {
                 val m1 = staticBigramLookup(tail1, word)
                 if (m1 > bestLeftGlue) bestLeftGlue = m1
             }
@@ -635,6 +705,7 @@ object ContextualLexiconIntelligence {
         var trimmed = text.trimEnd()
         if (trimmed.isEmpty()) return text
 
+        if (DisfluencyOptimizer.containsKana(trimmed)) return trimmed
         if (trimmed.endsWith("。")) {
             trimmed = trimmed.dropLast(1).trimEnd()
             return trimmed
@@ -774,7 +845,7 @@ object ContextualLexiconIntelligence {
     )
 
     private val SPOKEN_PRONOUN_DEMONSTRATIVES = setOf('我', '你', '他', '她', '它', '这', '那', '哪')
-    private val SPOKEN_DEMONSTRATIVE_SUFFIXES = setOf('们', '的', '里', '边', '儿', '个', '些', '样', '会儿')
+    private val SPOKEN_DEMONSTRATIVE_SUFFIXES = setOf('们', '的', '里', '边', '儿', '个', '些', '样', '会')
     private val REDUPLICABLE_SPOKEN_VERBS = setOf(
         '看', '试', '想', '说', '聊', '听', '等', '问', '查', '改', '算', '找', '走', '坐', '歇', '拍'
     )

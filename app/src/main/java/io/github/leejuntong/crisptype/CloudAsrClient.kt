@@ -77,7 +77,8 @@ object CloudAsrClient {
         apiKey: String,
         modelName: String,
         enabledLangs: Set<String>,
-        timeoutMs: Int = 5200
+        timeoutMs: Int = 5200,
+        hotwordsHint: String = ""
     ): CloudResult {
         val cleanUrl = endpointUrl.trim()
         val cleanKey = apiKey.trim()
@@ -178,7 +179,7 @@ object CloudAsrClient {
         val bos = ByteArrayOutputStream(wavBytes.size + 1024)
 
         fun writePartField(name: String, value: String) {
-            bos.write("--$boundary$crlf".toByteArray(Charsets.UTF_8))
+            bos.write("--$boundary$crlf".toByteArray(Charsets.US_8_OR_UTF8()))
             bos.write("Content-Disposition: form-data; name=\"$name\"$crlf$crlf".toByteArray(Charsets.UTF_8))
             bos.write("$value$crlf".toByteArray(Charsets.UTF_8))
         }
@@ -229,6 +230,8 @@ object CloudAsrClient {
 
         return CloudResult(true, text, elapsedMs = System.currentTimeMillis() - t0)
     }
+
+    private fun kotlin.text.Charsets.US_8_OR_UTF8() = Charsets.UTF_8
 
     /**
      * One-tap connectivity & API Key self-test in Settings using a 0.35-second silent 16kHz WAV.
