@@ -1,4 +1,92 @@
 (() => {
+  const FALLBACK_VERSION = '2.5.0';
+  const FALLBACK_APK_URL = 'https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk';
+  const LATEST_RELEASE_API = 'https://api.github.com/repos/Lee-Juntong/CrispType/releases/latest';
+  const CACHE_KEY = 'crisptype_latest_release_v1';
+  const CACHE_TTL_MS = 5 * 60 * 1000;
+
+  // 0. Live GitHub Latest-Release Auto-Hydration (ensures download buttons ALWAYS target the newest APK release)
+  const applyReleasePayload = (rel) => {
+    if (!rel || typeof rel !== 'object') return;
+    const rawTag = String(rel.tag_name || '').trim();
+    if (!rawTag) return;
+    const ver = rawTag.replace(/^v/i, '') || FALLBACK_VERSION;
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const versionedAsset =
+      assets.find((a) => a && typeof a.name === 'string' && a.name.endsWith('.apk') && !a.name.endsWith('-latest.apk')) ||
+      assets.find((a) => a && typeof a.name === 'string' && a.name.endsWith('.apk'));
+
+    const dlUrl = (versionedAsset && versionedAsset.browser_download_url) || FALLBACK_APK_URL;
+    const notesUrl = rel.html_url || 'https://github.com/Lee-Juntong/CrispType/releases/latest';
+
+    document.querySelectorAll('[data-download-apk]').forEach((el) => {
+      el.setAttribute('href', dlUrl);
+    });
+    document.querySelectorAll('[data-release-notes]').forEach((el) => {
+      el.setAttribute('href', notesUrl);
+    });
+    document.querySelectorAll('[data-release-dl-short]').forEach((el) => {
+      el.textContent = `Download v${ver}`;
+    });
+    document.querySelectorAll('[data-release-dl-full]').forEach((el) => {
+      el.textContent = `Download v${ver} APK`;
+    });
+    document.querySelectorAll('[data-install-heading]').forEach((el) => {
+      el.textContent = `Install v${ver} on Android`;
+    });
+
+    if (versionedAsset) {
+      const sizeMb = versionedAsset.size
+        ? `${(Number(versionedAsset.size) / (1024 * 1024)).toFixed(1)} MB`
+        : '';
+      const artifactText = sizeMb ? `${versionedAsset.name} (${sizeMb})` : versionedAsset.name;
+      document.querySelectorAll('[data-release-artifact]').forEach((el) => {
+        el.textContent = artifactText;
+      });
+      if (typeof versionedAsset.digest === 'string' && versionedAsset.digest.startsWith('sha256:')) {
+        const cleanSha = versionedAsset.digest.slice('sha256:'.length);
+        if (cleanSha.length === 64) {
+          document.querySelectorAll('[data-apk-sha256]').forEach((el) => {
+            el.textContent = cleanSha;
+          });
+        }
+      }
+    }
+  };
+
+  const hydrateLatestRelease = async () => {
+    try {
+      const cachedRaw = sessionStorage.getItem(CACHE_KEY);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        if (parsed && parsed.ts && Date.now() - parsed.ts < CACHE_TTL_MS && parsed.data) {
+          applyReleasePayload(parsed.data);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+
+    try {
+      const resp = await fetch(LATEST_RELEASE_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      applyReleasePayload(data);
+      try {
+        sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
+      } catch {
+        // ignore quota errors
+      }
+    } catch {
+      // static HTML already carries CI-stamped latest release URLs
+    }
+  };
+
+  hydrateLatestRelease();
+
   // 1. Live interactive mapping examples (signature control)
   const formatToday = () => {
     const d = new Date();
@@ -10,20 +98,20 @@
     mixed: {
       status: 'Local sandbox: 0 B sent',
       inLabel: 'Raw keystroke buffer',
-      input: 'wozaiyonggithubxiedaima',
-      inMeta: 'Single-buffer CN + EN without mode switch',
+      input: 'wojuedeneonjiashangastrahaoyong',
+      inMeta: '56-char single-buffer CN + EN without mode switch',
       outLabel: 'Committed output',
-      output: '我在用GitHub写代码',
-      outMeta: 'Off-heap mmap lookup (205,247 ZH + 25,037 EN)',
+      output: '我觉得Neon加上Astra好用',
+      outMeta: 'Off-heap mmap lookup (235,020 ZH + 56,079 EN)',
     },
     asr: {
       status: 'Sherpa-ONNX local: 0 B sent',
       inLabel: '16 kHz offline speech stream',
-      input: '嗯…那个明天下午两点，呃，开个评审会',
+      input: '嗯…那个明天下午两点，呃，开个评审会。',
       inMeta: 'Silero-VAD + SenseVoice INT8 (229 MB)',
-      outLabel: 'Disfluency-cleaned sentence',
-      output: '明天下午两点开个评审会',
-      outMeta: 'Lossless filler strip in < 0.2 ms on device',
+      outLabel: 'Disfluency-cleaned chat output',
+      output: '明天下午两点，开个评审会',
+      outMeta: 'Filler + trailing-period strip in < 0.2 ms on device',
     },
     calc: {
       status: 'Inline BigDecimal parser: 0 B sent',

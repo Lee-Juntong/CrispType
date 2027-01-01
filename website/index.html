@@ -3,29 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android</title>
-  <meta name="description" content="CrispType (轻言) is an open-source, on-device Android 8 to 16 keyboard by Zhuang Mengjin: 205,247-word mmap CN/EN mixed lattice, 5 Shuangpin schemas, 7 offline Sherpa-ONNX speech models, and zero telemetry.">
+  <title>CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android 8.0–16</title>
+  <meta name="description" content="CrispType (轻言) is an open-source, on-device keyboard for all Android 8.0 to 16 phones by Zhuang Mengjin: 291,099-word mmap CN/EN mixed lattice, surrounding context prediction, 5 Shuangpin schemas, 7 offline Sherpa-ONNX speech models, and zero telemetry.">
   <meta name="author" content="Zhuang Mengjin">
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
   <link rel="canonical" href="https://crisptype.exusiai.uk/">
   <link rel="alternate" type="text/plain" href="https://crisptype.exusiai.uk/llms.txt" title="LLM Summary">
   <meta name="theme-color" content="#2563eb">
   <meta property="og:site_name" content="CrispType (轻言)">
-  <meta property="og:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android">
-  <meta property="og:description" content="Zero developer servers, zero telemetry, 7 offline speech models (79 MB to 2.24 GB), single-buffer CN+EN mixed lattice, 5 Shuangpin schemas, and Android 11+ native Inline Autofill. MITNC-1.1 open source.">
+  <meta property="og:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android 8.0–16">
+  <meta property="og:description" content="Universal Android 8.0–16 keyboard with zero developer servers, zero telemetry, 291K bilingual mmap lexicon, on-device surrounding context prediction, 7 offline speech models (79 MB to 2.24 GB), and native Inline Autofill. MITNC-1.1 open source.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://crisptype.exusiai.uk/">
   <meta property="og:image" content="https://crisptype.exusiai.uk/assets/logo.png">
   <meta property="og:image:alt" content="CrispType keycap and voice waveform icon">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard">
-  <meta name="twitter:description" content="Open-source Android keyboard with 0-byte default telemetry, 7 offline speech models (79 MB to 2.24 GB), off-heap mmap lexicon, and native Inline Autofill.">
+  <meta name="twitter:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android">
+  <meta name="twitter:description" content="Open-source Android 8.0–16 keyboard with 0-byte default telemetry, 291K mmap lexicon, 7 offline speech models (79 MB to 2.24 GB), and native Inline Autofill.">
   <meta name="twitter:image" content="https://crisptype.exusiai.uk/assets/logo.png">
   <link rel="icon" type="image/png" href="./assets/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=1">
+  <link rel="stylesheet" href="./styles.css?v=250">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -46,11 +46,11 @@
         "image": "https://crisptype.exusiai.uk/assets/logo.png",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Android 8.0 to Android 16 (arm64-v8a)",
-        "softwareVersion": "2.4.0",
-        "datePublished": "2026-12-31",
-        "fileSize": "16.4 MB",
-        "downloadUrl": "https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk",
-        "releaseNotes": "https://github.com/Lee-Juntong/CrispType/releases/tag/v2.4.0",
+        "softwareVersion": "2.5.0",
+        "datePublished": "2027-01-01",
+        "fileSize": "17.9 MB",
+        "downloadUrl": "https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk",
+        "releaseNotes": "https://github.com/Lee-Juntong/CrispType/releases/tag/v2.5.0",
         "license": "https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE",
         "isAccessibleForFree": true,
         "offers": {
@@ -58,7 +58,7 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "On-device-first, data-transparent Chinese/English bilingual and offline streaming-ASR keyboard for Android 8.0 to 16 with 7 local Sherpa-ONNX speech models, 5 Shuangpin schemas, off-heap mmap binary lexicon, and zero telemetry.",
+        "description": "On-device-first, data-transparent Chinese/English bilingual and offline streaming-ASR keyboard for all Android 8.0 to 16 phones with a 291,099-word off-heap mmap lexicon, on-device surrounding editor context prediction, 7 local Sherpa-ONNX speech models, 5 Shuangpin schemas, and zero telemetry.",
         "author": {
           "@type": "Person",
           "@id": "https://me.exusiai.uk/#person",
@@ -79,10 +79,18 @@
         "mainEntity": [
           {
             "@type": "Question",
+            "name": "Which Android phones and OS versions does CrispType support?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "CrispType runs on all arm64-v8a smartphones and tablets from Android 8.0 (API 26) through Android 16 across Pixel, Samsung, Xiaomi, OPPO, OnePlus, vivo, Honor, and other Android devices, with adaptive edge-to-edge navigation-bar inset and screen-corner fitting."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "Does CrispType send keystrokes or voice recordings to a server?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. CrispType operates zero developer-owned backend servers, zero analytics SDKs, and zero crash-reporting trackers. Typing, personal vocabulary, and all 7 offline Sherpa-ONNX speech models run inside the local Android app sandbox with 0 bytes sent by default."
+              "text": "No. CrispType operates zero developer-owned backend servers, zero analytics SDKs, and zero crash-reporting trackers. Typing, surrounding editor context disambiguation, personal vocabulary, and all 7 offline Sherpa-ONNX speech models run inside the local Android app sandbox with 0 bytes sent by default."
             }
           },
           {
@@ -98,7 +106,7 @@
             "name": "Does CrispType support Shuangpin and mixed Chinese-English typing?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. CrispType supports Full Pinyin plus 5 Shuangpin schemas (Xiaohe, Ziranma, Microsoft, Common, and Smart ABC) across all 415 syllables, alongside a single-buffer Chinese-English mixed lattice backed by a zero-copy off-heap MappedByteBuffer lexicon (205,247 Chinese entries, 25,037 English entries, and 6,408 bigrams)."
+              "text": "Yes. CrispType supports Full Pinyin plus 5 Shuangpin schemas (Xiaohe, Ziranma, Microsoft, Common, and Smart ABC) across all 415 syllables, alongside a 56-character single-buffer Chinese-English mixed lattice backed by a zero-copy off-heap MappedByteBuffer lexicon (235,020 Chinese entries, 56,079 English entries, and 83,743 bigrams)."
             }
           },
           {
@@ -129,9 +137,10 @@
         <a href="#features">Features</a>
         <a href="#asr">Speech models</a>
         <a href="#install">Install</a>
+        <a href="https://me.exusiai.uk/">Zhuang Mengjin</a>
       </nav>
       <div class="topbar__actions">
-        <a class="key key--primary key--compact" href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk">Download v2.4.0</a>
+        <a class="key key--primary key--compact" data-download-apk data-release-dl-short href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk">Download v2.5.0</a>
       </div>
     </div>
   </header>
@@ -142,9 +151,9 @@
       <div class="container hero__grid">
         <div class="hero__copy">
           <h1 class="hero__title" id="hero-title">On-device bilingual keyboard.</h1>
-          <p class="lead hero__lead">Zero telemetry, seven offline speech models, and auditable data for Android.</p>
+          <p class="lead hero__lead">Zero telemetry, 291K bilingual lexicon, seven offline speech models, and auditable data for all Android 8.0–16 phones.</p>
           <div class="hero__actions">
-            <a class="key key--primary" href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk">Download APK</a>
+            <a class="key key--primary" data-download-apk href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk">Download APK</a>
             <a class="key" href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">Inspect source</a>
           </div>
           <div class="cmd-chip">
@@ -167,12 +176,12 @@
           <div class="demo-body">
             <div class="demo-pane">
               <span class="demo-pane__head" id="demo-in-label">Raw buffer</span>
-              <div class="demo-pane__code" id="demo-in">wozaiyonggithubxiedaima</div>
-              <div class="demo-pane__meta" id="demo-in-meta">Single-buffer CN + EN input</div>
+              <div class="demo-pane__code" id="demo-in">wojuedeneonjiashangastrahaoyong</div>
+              <div class="demo-pane__meta" id="demo-in-meta">56-char single-buffer CN + EN input</div>
             </div>
             <div class="demo-pane">
               <span class="demo-pane__head" id="demo-out-label">Output</span>
-              <div class="demo-pane__out" id="demo-out">我在用GitHub写代码</div>
+              <div class="demo-pane__out" id="demo-out">我觉得Neon加上Astra好用</div>
               <div class="demo-pane__meta" id="demo-out-meta">Off-heap mmap, 0 network calls</div>
             </div>
           </div>
@@ -192,7 +201,7 @@
             <span class="boundary-stat">0 B</span>
             <h3>Default on-device sandbox</h3>
             <ul class="boundary-list">
-              <li>Keystrokes, personal vocabulary, and 8105 weights stay in the local sandbox.</li>
+              <li>Keystrokes, surrounding editor context, and personal weights stay in the local sandbox.</li>
               <li>16 kHz audio runs locally via Silero-VAD and Sherpa-ONNX offline models.</li>
               <li>Sensitive clipboard passwords never touch disk; SAF .zip backups strip API keys.</li>
             </ul>
@@ -203,7 +212,7 @@
             <ul class="boundary-list">
               <li>One-way model downloads from HuggingFace or ModelScope only on tap.</li>
               <li>Optional public hotword sync from GitHub, switchable off anytime.</li>
-              <li>Cloud speech APIs stay off by default and connect directly with your own key.</li>
+              <li>Cloud speech &amp; 2026 SLM polish stay off by default and use your own endpoint.</li>
             </ul>
           </div>
         </div>
@@ -214,35 +223,35 @@
       <div class="container">
         <div class="section-head">
           <h2 id="features-title">Built for fast hands and private fields</h2>
-          <p class="section-head__copy">HyperOS 26-key ergonomics paired with zero-copy native memory lookup and Android autofill.</p>
+          <p class="section-head__copy">Universal Android 8.0–16 26-key ergonomics paired with zero-copy native memory lookup, surrounding editor context, and inline autofill.</p>
         </div>
 
         <div class="bento">
           <article class="cut bento__cell bento__cell--wide">
-            <span class="bento__figure">205,247</span>
-            <h3>Off-heap mmap lexicon and five Shuangpin schemas</h3>
-            <p class="bento__desc">MappedByteBuffer packs 205,247 Chinese entries, 25,037 English entries, and 6,408 bigrams for O(log B) lookup across Full Pinyin, Xiaohe, Ziranma, Microsoft, Common, and Smart ABC.</p>
-            <div class="bento__code"><code>crisptype_mmap.bin</code> (415 syllables, 8105 calibration)</div>
+            <span class="bento__figure" data-lexicon-total>291,099</span>
+            <h3>Off-heap mmap lexicon, spoken bigrams, and five Shuangpin schemas</h3>
+            <p class="bento__desc">MappedByteBuffer packs 235,020 Chinese entries, 56,079 English entries, and 83,743 spoken bigrams for O(log B) lookup, valid-Quanpin fat-finger rescue, and 56-char CN/EN mixed sentences across Full Pinyin, Xiaohe, Ziranma, Microsoft, Common, and Smart ABC.</p>
+            <div class="bento__code"><code>crisptype_mmap.bin</code> (415 syllables, spoken Mandarin calibration)</div>
           </article>
 
           <article class="cut bento__cell bento__cell--narrow">
-            <span class="bento__figure">Android 11+</span>
-            <h3>Native Inline Autofill</h3>
-            <p class="bento__desc">Zero-androidx InlineSuggestionsRequest renders Passkeys and password managers in the top bar, with auto-incognito and 3-minute OTP chips.</p>
-            <div class="bento__code">Sensitive clipboard guard and password incognito</div>
+            <span class="bento__figure">Context LM</span>
+            <h3>Surrounding context &amp; Autofill</h3>
+            <p class="bento__desc">100% local cursor context disambiguates homophones across 6 domains while Android 11+ InlineSuggestionsRequest renders Passkeys and OTP chips with strict password incognito.</p>
+            <div class="bento__code">Zero-cloud editor context + password incognito</div>
           </article>
 
           <article class="cut bento__cell bento__cell--half">
             <span class="bento__figure">&lt; 0.2 ms</span>
-            <h3>Pre-warmed voice and post-edit learning</h3>
-            <p class="bento__desc">Models pre-warm on open, stream text on spacebar hold, strip oral fillers on release, and learn proper nouns on backspace repair.</p>
-            <div class="bento__code">Silero-VAD and Sherpa-ONNX v2.0.4 streaming recovery</div>
+            <h3>Pre-warmed voice, smart period strip &amp; 2026 SLMs</h3>
+            <p class="bento__desc">Models pre-warm on open, stream text on spacebar hold, strip oral fillers and awkward trailing periods in Chinese chat, and support on-device MiniCPM5 / Qwen3.5 / Gemma-4 SLM presets.</p>
+            <div class="bento__code">Silero-VAD + Sherpa-ONNX streaming &amp; trailing-period guard</div>
           </article>
 
           <article class="cut bento__cell bento__cell--half">
             <span class="bento__figure">26% wider</span>
-            <h3>Dual-mode gestures, macros, and optical comma</h3>
-            <p class="bento__desc">Slow-glide cursor and fast-swipe one-handed mode in v2.4.0, locked symbol panel, four-tier linear haptics, plus lunar and BigDecimal macros.</p>
+            <h3>Dual-mode gestures, 1-tap rich backspace &amp; macros</h3>
+            <p class="bento__desc">Slow-glide cursor and fast-swipe one-handed mode, 1-tap native Backspace for chat ImageSpan emojis and @mentions, two-thumb rollover magnifier, locked symbol panel, plus lunar and BigDecimal macros.</p>
             <div class="bento__code"><code>=128*3.5</code>, <code>rq</code>, <code>nl</code>, 90% to 115% height</div>
           </article>
         </div>
@@ -326,8 +335,8 @@
     <section class="section" id="install" aria-labelledby="install-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="install-title">Install v2.4.0 on Android</h2>
-          <p class="section-head__copy">One persistent signing key preserves offline models and learned words across upgrades.</p>
+          <h2 id="install-title" data-install-heading>Install v2.5.0 on Android</h2>
+          <p class="section-head__copy">One persistent signing key preserves offline models and learned words across upgrades on all Android 8.0–16 phones.</p>
         </div>
 
         <div class="install-grid">
@@ -336,24 +345,24 @@
             <dl class="spec-dl">
               <div class="spec-dl__row">
                 <dt>Artifact</dt>
-                <dd class="mono">CrispType-android-arm64-v2.4.0.apk (16.4 MB)</dd>
+                <dd class="mono" data-release-artifact>CrispType-android-arm64-v2.5.0.apk (17.9 MB)</dd>
               </div>
               <div class="spec-dl__row">
                 <dt>Platform</dt>
-                <dd>Android 8.0 to Android 16 (arm64-v8a)</dd>
+                <dd>All Android 8.0 to Android 16 phones (arm64-v8a)</dd>
+              </div>
+              <div class="spec-dl__row">
+                <dt>APK SHA-256</dt>
+                <dd class="mono" data-apk-sha256>c14d4615bdd32ea43a8e23f852f15530824ae04c525648b27a7df38c5fb5cd44</dd>
               </div>
               <div class="spec-dl__row">
                 <dt>Signing SHA-256</dt>
                 <dd class="mono">a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae</dd>
               </div>
-              <div class="spec-dl__row">
-                <dt>Reproducible build</dt>
-                <dd>Gradle and CLI Android SDK workflow in GitHub Actions</dd>
-              </div>
             </dl>
             <div class="hero__actions">
-              <a class="key key--primary" href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk">Download v2.4.0 APK</a>
-              <a class="key" href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Release notes</a>
+              <a class="key key--primary" data-download-apk data-release-dl-full href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk">Download v2.5.0 APK</a>
+              <a class="key" data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Release notes</a>
             </div>
           </div>
 
@@ -377,15 +386,15 @@
       </a>
       <div class="footer__links">
         <a href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">GitHub repository</a>
-        <a href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Releases</a>
         <a href="https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE" target="_blank" rel="noopener">MITNC-1.1 License</a>
         <a href="https://me.exusiai.uk/">Created by Zhuang Mengjin</a>
         <a href="./llms.txt">llms.txt</a>
       </div>
-      <p class="footer__note">Open-source Android IME hosted alongside source at github.com/Lee-Juntong/CrispType. Zero analytics, zero cookies, zero external trackers.</p>
+      <p class="footer__note">Open-source Android 8.0–16 IME hosted alongside source at github.com/Lee-Juntong/CrispType. Zero analytics, zero cookies, zero external trackers.</p>
     </div>
   </footer>
 
-  <script src="./app.js?v=1" defer></script>
+  <script src="./app.js?v=250" defer></script>
 </body>
 </html>

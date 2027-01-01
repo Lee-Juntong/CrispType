@@ -4,17 +4,18 @@
 
 # 轻言 CrispType
 
-**端侧优先 · 数据去向 100% 透明的全安卓中英双语与离线大模型语音输入法**  
-*On-Device-First, Data-Transparent Bilingual (CN/EN) & Offline Streaming-ASR Keyboard for Android 8.0–16*
+**端侧优先 · 数据去向 100% 透明的 Android 8.0–16 全机型中英双语与离线大模型语音输入法**  
+*On-Device-First, Data-Transparent Bilingual (CN/EN) & Offline Streaming-ASR Keyboard for All Android 8.0–16 Phones*
 
 [![Latest Release](https://img.shields.io/github/v/release/Lee-Juntong/CrispType?style=flat-square&logo=github&label=Release&color=2563EB)](https://github.com/Lee-Juntong/CrispType/releases/latest)
+[![Direct Download](https://img.shields.io/badge/Download-Latest%20APK-1D4ED8?style=flat-square&logo=android&logoColor=white)](https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)
 [![Platform](https://img.shields.io/badge/Android-8.0--16%20(arm64--v8a)-059669?style=flat-square&logo=android&logoColor=white)](#下载与安装)
-[![On-Device ASR](https://img.shields.io/badge/On--Device%20ASR-79MB%20--%202.24GB-06B6D4?style=flat-square)](#7-档端侧离线语音矩阵)
+[![Website](https://img.shields.io/badge/Website-crisptype.exusiai.uk-0EA5E9?style=flat-square)](https://crisptype.exusiai.uk/)
 [![Zero Telemetry](https://img.shields.io/badge/Privacy-Zero%20Telemetry%20%2F%20No%20Relay-10B981?style=flat-square)](#数据去向架构)
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1%20(MIT%20%2B%20No%20Capture)-F59E0B?style=flat-square)](LICENSE)
 
-**简体中文**：[设计初衷](#为什么做轻言) · [数据去向架构](#数据去向架构) · [v2.4 核心特性](#核心特性) · [7 档离线语音](#7-档端侧离线语音矩阵) · [下载与构建](#下载与安装) · [许可证](#许可证)  
-**English**: [Why CrispType](#why-crisptype) · [Data-Flow Architecture](#data-flow-architecture) · [v2.4 Key Features](#key-features) · [7-Tier Offline ASR](#7-tier-on-device-asr-matrix) · [Install & Build](#installation--reproducible-build) · [License](#license)
+**简体中文**：[设计初衷](#为什么做轻言) · [数据去向架构](#数据去向架构) · [v2.5 核心特性](#核心特性) · [7 档离线语音](#7-档端侧离线语音矩阵) · [下载与构建](#下载与安装) · [许可证](#许可证)  
+**English**: [Why CrispType](#why-crisptype) · [Data-Flow Architecture](#data-flow-architecture) · [v2.5 Key Features](#key-features) · [7-Tier Offline ASR](#7-tier-on-device-asr-matrix) · [Install & Build](#installation--reproducible-build) · [License](#license)
 
 </div>
 
@@ -22,15 +23,16 @@
 
 日常使用手机输入法时，用户往往面临两难：绑定单一超级应用的输入法受限于特定宿主生态；而传统商业联网输入法普遍带有后台遥测、云端词频画像与黑盒语音上传，用户无从确认自己的按键记录与麦克风音频究竟流向了哪里。
 
-**轻言（CrispType）的目标很纯粹：做一款不绑定任何应用生态、端侧算力拉满、且让用户 100% 看清每一字节数据去向的独立跨应用输入法。**
+**轻言（CrispType）的目标很纯粹：做一款兼容所有 Android 8.0 – Android 16（`arm64-v8a`）手机、不绑定任何应用或单一手机厂商系统生态、端侧算力拉满、且让用户 100% 看清每一字节数据去向的独立跨应用输入法。**
 
-| 核心维度 | 轻言 CrispType `v2.3` | 传统商业联网输入法 | 单一生态绑定输入法 |
+| 核心维度 | 轻言 CrispType `v2.5.0` | 传统商业联网输入法 | 单一生态绑定输入法 |
 | :--- | :--- | :--- | :--- |
-| **按键与个人词频** | **100% 留存本机应用沙箱**，支持本地 `.zip` 离线备份恢复 | 默认同步云端账号体系与行为画像 | 依附宿主生态云端同步 |
-| **语音识别主引擎** | **79MB–2.24GB 7 档本地离线大模型** + 退格改词本机热词进化 | 强依赖厂商私有云端语音服务 | 强依赖平台自有云端服务 |
-| **中英混输与双拼** | **单缓冲区免切换整句中英混输** + **5 大主流双拼方案** + 堆外 `mmap` 词库 | 依赖云端长句联想 | 双拼与高阶极客定制受限 |
+| **系统与机型兼容** | **全系 Android 8.0 – Android 16 (`arm64-v8a`) 手机通用**（自适应手势底栏与屏幕圆角） | 通用安卓，但后台常驻服务较重 | 通用安卓，但强绑定单一应用账号 |
+| **按键、上下文与词频** | **100% 留存本机应用沙箱**，端侧光标上下文语义消歧 + SAF `.zip` 离线备份 | 默认同步云端账号体系与行为画像 | 依附宿主生态云端同步 |
+| **语音识别主引擎** | **79MB–2.24GB 7 档本地离线大模型** + 中文语音智能免句号 + 退格改词本机热词进化 | 强依赖厂商私有云端语音服务 | 强依赖平台自有云端服务 |
+| **双语词库与双拼** | **29.1 万全 A–Z 词条 + 8.37 万对话二元语法** + **56 字符单缓冲中英混输** + **5 大双拼** | 依赖云端长句联想 | 双拼与高阶极客定制受限 |
 | **密码填充与剪贴板** | **Android 11+ 原生内联自动填充** + `EXTRA_IS_SENSITIVE` 密码零留存 | 剪贴板常驻留存且权限繁杂 | 系统密码库联动与定制有限 |
-| **可选云端接口** | **默认关闭**；开启仅直连**用户自备 API**，零中转服务器 | 经由厂商中转服务器闭源处理 | 锁定单一平台接口，不可自配 |
+| **可选云端 / 端侧小模型** | **默认关闭**；开启仅直连**用户自备 API 或本机回环小模型**，零中转服务器 | 经由厂商中转服务器闭源处理 | 锁定单一平台接口，不可自配 |
 | **数据去向可审计** | 内置**实时数据去向账本**与全量公开源码 | 闭源黑盒，无法验证外发内容 | 闭源黑盒，无法自主审计 |
 
 ## 数据去向架构
@@ -40,10 +42,10 @@
 ```mermaid
 flowchart LR
     subgraph Device["📱 手机本机应用沙箱 (默认 100% 闭环 · 0 字节外发)"]
-        KB["全拼 / 5 大双拼 / 单缓冲中英混输<br/>堆外 mmap 二元词库 & 候选词长按固定"]
+        KB["全拼 / 5 大双拼 / 56 字符中英混输<br/>29.1 万 mmap 词库 & 端侧上下文语义消歧"]
         AUTO["Android 11+ 系统内联自动填充<br/>敏感剪贴板防留存 & 验证码快填"]
         MIC["麦克风 16kHz 收音<br/>常驻内存 Silero-VAD"]
-        ASR["端侧 Sherpa-ONNX 推理<br/>79MB ~ 2.24GB 离线大模型"]
+        ASR["端侧 Sherpa-ONNX 推理<br/>79MB ~ 2.24GB 离线大模型 & 中文免句号"]
         STATS["本地输入统计看板 & SAF 备份<br/>字数 · 语速 · 中英占比 · 端侧率"]
         KB --> STATS
         AUTO --> KB
@@ -55,45 +57,38 @@ flowchart LR
         HOT["GitHub 开源词表<br/>现代增量新热词 (.dict.yaml)"]
     end
 
-    subgraph UserOwnedAPI["🔑 用户自备直连 API (默认关闭 · 无任何第三方中转)"]
-        CLOUD["阿里云百炼 / 硅基流动 / Groq<br/>或本机 127.0.0.1 回环模型"]
+    subgraph UserOwnedAPI["🔑 用户自备直连 API / 本机回环 (默认关闭 · 零第三方中转)"]
+        CLOUD["阿里云百炼 / 硅基流动 / Groq<br/>或本机 127.0.0.1 端侧小模型 (MiniCPM5 / Qwen3.5 / Gemma-4)"]
     end
 
     MODELS -. "仅手动下载模型时单向拉取" .-> ASR
     HOT -. "增量同步公开热词 (可随时关闭)" .-> KB
-    MIC == "仅用户手动开启并填入自有 Key 时 HTTPS 直连" ==> CLOUD
+    MIC == "仅用户手动开启并填入自有端点时直连" ==> CLOUD
 ```
 
 ## 核心特性
 
-### 0. 8105 现代通用字频校准、26 键黄金比例大逗号与一键双栏符号库（`v2.3` 全新升级）
-- **8105 现代字频重标定、多音字跨音节隔离与简拼词序校准**：基于现代通用规范 8105 字频标准与口语习惯校准全部 414 个音节前 8 位常用单字与日常高频词组；单字自学习严格绑定当前输入拼音（彻底杜绝高频单字累计后污染生僻多音读音），关闭双字词后的跨词尾字强行续词，并保证多音节完整简拼严格优先于单字前缀回退（`dz → 打字/地址/电子/导致`、`zj → 自己/最近/直接`）。
-- **26 键黄金比例大逗号布局与双栏锁定符号面板**：左下角配备免长按一键直达「**符**」独立按键（左侧 8 大分类导航轨 + 右侧宽幅网格 + 底部「**🔒 锁定**」连续输入开关）与独立「**123**」分体九宫格数字键；空格两侧「**，**」「**。**」升级为加宽主色白键（逗号加宽 **26%** 并采用定制光学居中矢量大逗号字形）；三排 26 字母统一等宽错位排布，角标移至右上角，候选展开面板新增左侧「**全部 / 单字 / 二字 / 多字**」快速筛选栏。
+### 0. 29.1 万双语词库、端侧上下文语义选词、中文语音免句号与富文本表情一键退格（`v2.5` 全新升级）
+- **29.1 万全 A–Z 宽松协议双语词库 + 8.37 万真实对话二元语法**：内置词库升级至 **235,020 条中文词条、56,079 条全 A–Z 英文词条与 83,743 组真实口语对话二元语法**（100% 宽松开源协议），单缓冲区中英混输扩展至 **56 字符**，新增合法全拼邻键误触词频比救援（如 `keyu → 可以`、`shutu → 输入`、`zhudao → 知道`）、第 2 候选渐进前缀保留、末尾残缺音节补全以及 4 秒内误选立即退格的负反馈降权。
+- **100% 端侧上下文语义感知选词（`beforeCursor` + `afterCursor`）与现代口语首词重标定**：在非密码/非无痕输入框内纯本地读取光标前后上下文，驱动双向跨词搭配粘合、应用包名隔离的当前会话专名词频自适应与六大领域（AI 编程、数学学术、办公文档、财经法律、日常聊天、生活购物）同音词实时消歧；引入逐音节字频熟悉度校验压制生僻古文同音词。
+- **中文候选常驻自愈架构、双拇指滚敲防重击与富文本表情（`ImageSpan`）一键退格**：启用 `android:largeHeap` 与 `<10ms` 核心词表瞬时预热自愈架构；修复双指高速交替敲击长按误触发并加入悬浮按键放大镜；对聊天应用内置富文本表情（如 `[庆祝]`）与 `@群成员` 标签派发原生 `KEYCODE_DEL` 实现**单次点击整颗退格**，同时保留多码点组合 Unicode Emoji（ZWJ / 国旗 / 肤色）原子整簇退格。
+- **中文语音末尾智能免句号与 2026 端侧小模型预设**：中文/粤语语音定稿默认自动去除末尾生硬的陈述句号（完整保留句中分句标点、`？`/`！` 与日文假名句号），并内置 `MiniCPM5-1B`、`MNN-Pocket-0.3B`、`Qwen3.5-2B`、`Hunyuan-1.8B`、`Gemma-4-E2B` 端侧小模型预设。
 
-### 1. 五大双拼方案、单缓冲区中英混输与堆外 `mmap` 二元词库（`v2.0` 全新升级）
-- **全拼 + 五大主流双拼 100% 音节覆盖**：内置 **全拼（默认）、小鹤双拼、自然码、微软双拼、通用双拼（`; = ing`）、智能 ABC**，覆盖全部 415 个标准拼音音节，在采用 `;` 键的方案下自动呈现第二行独立 `;` 键帽。
-- **单缓冲区中英免切换整句混输**：中文模式下无需切换键盘即可连续输入中英混合长句（如 `wozaiyonggithubxiedaima` → `我在用GitHub写代码`、`mingtiankaizoomhuiyi` → `明天开Zoom会议`、`fageemail` → `发个email`、`maileiphone` → `买了iPhone`），内置短词拼音碰撞降权保护（输入 `women` 始终优先 `我们`）与 ~120 项科技品牌标准大小写还原。
-- **堆外 `MappedByteBuffer` 零拷贝词库与候选词长按固定/删除**：`crisptype_mmap.bin` 采用 APK 无压缩页对齐内存映射，包含 **20.5 万中文词条、2.5 万英文词条与 6,408 组静态二元语法搭配（`O(log B)` 零堆内存二分检索）**；长按顶栏或展开面板中的任意候选词即可弹出悬浮胶囊 **「固定首位 / 取消固定 | 删除该词 | 撤销删除」**。
+### 1. 键盘横滑速率双模手势、8105 现代字频校准与一键双栏符号库（`v2.3 – v2.4`）
+- **横滑速率双模手势**：慢速左右平推（`< 750 dp/s`）顺滑逐字移动光标，快速左右横扫（`>= 760 dp/s`）一键切换左/右单手模式；全 7 档离线语音与云端语音均支持实时流式预览。
+- **26 键黄金比例大逗号布局与双栏锁定符号面板**：左下角配备免长按一键直达「**符**」独立按键（左侧 8 大分类导航轨 + 右侧宽幅网格 + 底部「**🔒 锁定**」连续输入开关）与独立「**123**」分体九宫格数字键；逗号加宽 **26%** 并采用定制光学居中矢量大逗号字形，全系 Android 8.0–16 全面屏手势底栏与屏幕圆角自动适配。
 
-### 2. Android 11+ 系统级密码库内联自动填充与剪贴板隐私保护（`v2.0` 全新升级）
-- **原生内联自动填充（Inline Autofill）**：零第三方闭源依赖实现 Android 11+ (`API 30+`) 标准 `InlineSuggestionsRequest` v1 样式协议，原生支持系统密码服务、第三方密码管理器与通行密钥（Passkeys）在键盘顶栏直接弹出安全填充芯片。
-- **剪贴板敏感屏蔽与验证码快填**：严格遵循 Android 13+ `ClipDescription.EXTRA_IS_SENSITIVE` 标志（复制密码时绝不写入历史记录或落盘），未置顶剪贴板记录 1 小时自动过期清理；智能提取短信/邮件中的 4–8 位验证码并在顶栏提供 3 分钟时效的一键快填提示（自动过滤年份、金额与银行卡尾号误判）。
-- **无痕暂停记忆与场景自适应**：识别宿主输入框 `IME_FLAG_NO_PERSONALIZED_LEARNING` 与密码框标志自动进入无痕模式（暂停词频记忆与自造词），并在终端（如 Termux / SSH）及网址/邮箱栏自动切换初始英文状态。
+### 2. 五大双拼方案、单缓冲区中英混输与堆外 `mmap` 二元词库（`v2.0+`）
+- **全拼 + 五大主流双拼 100% 音节覆盖**：内置 **全拼（默认）、小鹤双拼、自然码、微软双拼、通用双拼（`; = ing`）、智能 ABC**，覆盖全部 415 个标准拼音音节。
+- **堆外 `MappedByteBuffer` 零拷贝词库与候选词长按固定/删除**：`crisptype_mmap.bin` 采用 APK 无压缩页对齐内存映射（`O(log B)` 零堆内存二分检索）；长按任意候选词即可弹出悬浮胶囊 **「固定首位 / 取消固定 | 删除该词 | 撤销删除」**。
 
-### 3. 动态日期/农历/算式计算器宏、智能交替引号与四档线性马达触感（`v2.0` 全新升级）
-- **候选栏动态宏与实时计算器**：输入 `rq`/`date`、`sj`/`time`、`xq`、`dt`、`ts`、`nl`/`lunar` 即时输出当前日期、时间、星期、Unix 时间戳与传统干支农历；输入 `=128*3.5` 或 `v128*3.5` 直接通过安全递归下降解析器与 `BigDecimal` 去噪给出精确结果（`448` / `128*3.5=448`），并支持高频情绪词 Emoji 候选点缀。
-- **智能开闭引号交替与丰富版式定制**：中文模式下自动检测光标前未闭合引号状态，成对交替输出 `“` 与 `”`；支持 **独立顶部数字行 (`1–0`)**、**五档键盘高度比例 (`90%–115%`)**、**四档 X 轴线性马达语义触感（关闭 / 轻柔 / 清脆标准 / 强劲）**、智能半角 `.` / `,` / `:`（保护未上屏 `www.baidu.com` 域名直出）及收起键盘自动复位大写锁定。
-
-### 4. 端侧优先的预热式整句离线语音与退格改词自学习
-- **唤起即预热，按住空格极速收音**：打开键盘异步预热离线语音模型与常驻内存 `Silero-VAD`，长按空格即刻收音，说话时原位实时流式预览，松手后完整上下文整句解码并 `< 0.2ms` 无损剥离口语停顿语气词。
-- **语音退格改词热词进化（`v2.0` 新增）**：语音上屏后若立即退格并手打修正专有名词，顶栏自动轻提示一键将该词加入本机语音热词与同音纠偏词表，全程 100% 端侧演进。
-
-### 5. 本地输入统计看板与 SAF 离线备份恢复（`.zip`）
-- 设置页内置纯本地统计面板（语音/打字字数、活跃均速、中英文双色占比条、端侧完成率与实时网络端点清单）；新增基于 Android SAF 的 **本地 `.zip` 模块化备份与恢复**（严格防路径穿越校验，导出个人词频、自定义热词、固定候选词、常用语与设置项，并**自动剔除私密云端 API Key**）。
+### 3. Android 11+ 系统级密码库内联自动填充、动态宏与离线语音退格自学习（`v2.0+`）
+- **原生内联自动填充与剪贴板隐私保护**：零第三方闭源依赖实现 Android 11+ (`API 30+`) 标准 `InlineSuggestionsRequest` v1 协议，支持系统密码服务、第三方密码管理器与通行密钥（Passkeys），遵循 Android 13+ `EXTRA_IS_SENSITIVE` 密码防留存并提供 3 分钟短信验证码快填芯片。
+- **候选栏动态宏、精确计算器与语音退格改词进化**：输入 `rq`、`sj`、`xq`、`dt`、`ts`、`nl` 即时输出日期、时间、时间戳与干支农历；输入 `=128*3.5` 或 `v128*3.5` 给出 `BigDecimal` 精确结果；语音上屏后退格手打修正专有名词可一键加入本机语音热词表。
 
 ## 7 档端侧离线语音矩阵
 
-内置跨芯片平台指令集（`asimddp` / `i8mm`）与运存分级检测，自动标注当前机型 **`推荐`** 档位，支持应用内断点续传下载：
+内置跨芯片平台指令集（`asimddp` / `i8mm`）与运存分级检测，自动为高通骁龙、联发科天玑、三星 Exynos、Google Tensor、海思麒麟与紫光展锐等全系安卓机型标注 **`推荐`** 档位，支持断点续传下载：
 
 | 模型档位 | 体积 | 支持语种 | 推荐硬件平台 | 特点定位 |
 | :--- | :---: | :---: | :--- | :--- |
@@ -107,17 +102,18 @@ flowchart LR
 
 ## 下载与安装
 
-1. 前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) 下载最新的 `CrispType-android-arm64-v2.4.0.apk`（支持 Android 8.0 – Android 16 的 `arm64-v8a` 设备）。
+1. **一键直链下载最新版**：点击 [**下载最新正式版 APK**](https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)，或前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) / [**官方网站 crisptype.exusiai.uk**](https://crisptype.exusiai.uk/) 下载当前版本 [`CrispType-android-arm64-v2.5.0.apk`](https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk)（支持所有 Android 8.0 – Android 16 的 `arm64-v8a` 手机）。
 2. 安装后打开桌面 **「轻言 CrispType」** 应用，按向导依次点击 **「1. 启用输入法」** 与 **「2. 切换为轻言」**。
 3. 如需离线语音输入，在设置页「语音输入与模型管理」中点选任意带 **`推荐`** 标记的模型即可一键下载至本机。
 
-> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`）。从旧版直接覆盖安装即可无缝升级至 `v2.4.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
+> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`，当前安装包 APK SHA-256 指纹：`c14d4615bdd32ea43a8e23f852f15530824ae04c525648b27a7df38c5fb5cd44`）。从旧版直接覆盖安装即可无缝升级至 `v2.5.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
 
 ## 从源码构建
 
 ```bash
-# 1. 生成自适应图标资源与编译堆外内存映射二进制词库
-pip install pillow
+# 1. 生成宽松协议双语词库、自适应图标资源并编译堆外内存映射二进制词库
+pip install pillow wordfreq
+python3 scripts/build_permissive_lexicons.py
 python3 scripts/materialize_v173_assets.py
 python3 scripts/compile_binary_lexicon.py
 
@@ -125,7 +121,7 @@ python3 scripts/compile_binary_lexicon.py
 ./gradlew assembleRelease
 ```
 
-完整的命令行 Android SDK（`aapt2` + `kotlinc 2.0.21` + `d8` + `sherpa-onnx v2.0.4`）可复现构建脚本详见 [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml)。
+完整的命令行 Android SDK（`aapt2` + `kotlinc 2.0.21` + `d8` + `sherpa-onnx v2.0.4`）构建与自动同步 README / 官网工作流详见 [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml)。
 
 ## 许可证
 
@@ -150,15 +146,16 @@ python3 scripts/compile_binary_lexicon.py
 
 Mobile keyboard users often face a trade-off: keyboards tied to a single super-app are constrained by their host ecosystem, while traditional cloud-connected commercial keyboards frequently bundle background telemetry, cloud profile syncing, and opaque voice uploads—leaving users unable to verify where their keystrokes and microphone audio actually go.
 
-**CrispType (轻言) is built as an independent, ecosystem-agnostic Android Input Method Engine that maximizes on-device intelligence while making every byte of data flow 100% transparent and auditable.**
+**CrispType (轻言) is built as an independent, vendor-neutral Android Input Method Engine for all Android 8.0–16 (`arm64-v8a`) phones that maximizes on-device intelligence while making every byte of data flow 100% transparent and auditable.**
 
-| Dimension | CrispType (轻言) `v2.3` | Traditional Cloud Commercial IMEs | Single-Ecosystem-Bound IMEs |
+| Dimension | CrispType (轻言) `v2.5.0` | Traditional Cloud Commercial IMEs | Single-Ecosystem-Bound IMEs |
 | :--- | :--- | :--- | :--- |
-| **Keystrokes & User Lexicon** | **100% inside local app sandbox**, plus SAF `.zip` local backup & restore | Synced to vendor accounts & cloud profiles by default | Tied to host ecosystem cloud sync |
-| **Primary Speech Engine** | **7-tier local offline ASR models (`79MB–2.24GB`)** + post-edit hotword learning | Relies heavily on proprietary vendor cloud ASR | Relies on platform-owned cloud ASR |
-| **Bilingual Lattice & Shuangpin** | **Single-buffer CN+EN mixed lattice** + **5 Shuangpin schemas** + off-heap `mmap` | Depends on cloud sentence prediction | Limited Shuangpin & power-user tuning |
+| **Device Compatibility** | **All Android 8.0 – Android 16 (`arm64-v8a`) phones** (adaptive gesture insets & screen corners) | Universal Android, heavy background daemons | Universal Android, tied to host app account |
+| **Keystrokes, Context & Lexicon** | **100% inside local app sandbox**, on-device cursor context LM + SAF `.zip` backup | Synced to vendor accounts & cloud profiles by default | Tied to host ecosystem cloud sync |
+| **Primary Speech Engine** | **7-tier local offline ASR (`79MB–2.24GB`)** + Chinese trailing-period strip + hotword learning | Relies heavily on proprietary vendor cloud ASR | Relies on platform-owned cloud ASR |
+| **Bilingual Lattice & Shuangpin** | **291K A–Z entries + 83.7K dialogue bigrams** + **56-char CN+EN lattice** + **5 Shuangpin** | Depends on cloud sentence prediction | Limited Shuangpin & power-user tuning |
 | **Autofill & Clipboard Privacy** | **Android 11+ native Inline Autofill** + `EXTRA_IS_SENSITIVE` password masking | Persistent clipboard retention & broad permissions | Limited password-manager integration |
-| **Optional External API** | **OFF by default**; direct connection to **user-owned API keys only**, zero relay servers | Routed through closed vendor relay servers | Locked to a single platform, non-configurable |
+| **Optional Cloud / Local SLM** | **OFF by default**; direct to **user-owned API keys or local loopback SLMs**, zero relay servers | Routed through closed vendor relay servers | Locked to a single platform, non-configurable |
 | **Data-Flow Auditability** | Built-in **live Data-Destination Ledger** + source-available codebase | Closed-source black box | Closed-source black box |
 
 ## Data-Flow Architecture
@@ -168,10 +165,10 @@ CrispType operates **zero developer-owned backend servers, zero analytics SDKs, 
 ```mermaid
 flowchart LR
     subgraph Sandbox["📱 On-Device App Sandbox (100% Local Loop by Default · 0 Bytes Sent)"]
-        KB_EN["Quanpin / 5 Shuangpin / Mixed CN+EN Lattice<br/>Off-Heap mmap Bigrams & Candidate Pin/Delete"]
+        KB_EN["Quanpin / 5 Shuangpin / 56-Char Mixed CN+EN<br/>291K mmap Lexicon & Surrounding Context LM"]
         AUTO_EN["Android 11+ Native Inline Autofill<br/>Sensitive-Clip Guard & OTP Quick-Fill"]
         MIC_EN["16kHz Mic Capture<br/>RAM-Cached Silero-VAD"]
-        ASR_EN["On-Device Sherpa-ONNX<br/>79MB ~ 2.24GB Offline Models"]
+        ASR_EN["On-Device Sherpa-ONNX<br/>79MB ~ 2.24GB Offline Models & Period Strip"]
         STATS_EN["Local Stats & SAF .zip Backup<br/>Chars · WPM · CN/EN Share"]
         KB_EN --> STATS_EN
         AUTO_EN --> KB_EN
@@ -183,41 +180,33 @@ flowchart LR
         HOT_EN["GitHub Open Dictionaries<br/>Incremental Hotwords (.dict.yaml)"]
     end
 
-    subgraph BYOK["🔑 User-Owned Direct API (OFF by Default · Zero Relay Servers)"]
-        CLOUD_EN["Bailian / SiliconFlow / Groq<br/>or Local 127.0.0.1 Endpoint"]
+    subgraph BYOK["🔑 User-Owned Direct API / Local Loopback (OFF by Default · Zero Relay)"]
+        CLOUD_EN["Bailian / SiliconFlow / Groq<br/>or Local 127.0.0.1 SLM (MiniCPM5 / Qwen3.5 / Gemma-4)"]
     end
 
     MODELS_EN -. "One-way download on explicit user tap" .-> ASR_EN
     HOT_EN -. "Optional public hotword sync (can be disabled)" .-> KB_EN
-    MIC_EN == "Direct HTTPS only when user enables & supplies own API Key" ==> CLOUD_EN
+    MIC_EN == "Direct connection only when user enables & supplies endpoint" ==> CLOUD_EN
 ```
 
 ## Key Features
 
-### 0. Modern 8105 Character Calibration, Ergonomic Vector-Comma 26-Key Layout & Two-Column Locked Symbol Library (`New in v2.3`)
-- **Modern 8105 Character Ranking, Polyphone Isolation & Full-Span Jianpin Precedence**: Calibrates top-8 single characters across all 414 Mandarin syllables against modern 8105 character frequency + everyday spoken usage; binds single-character user learning strictly to the typed Pinyin reading (preventing frequent characters from leaking onto archaic polyphone readings), disables cross-word tail-character gluing after multi-character words, and keeps full-span Jianpin phrases strictly above partial prefix fallbacks (`dz → 打字/地址/电子/导致`, `zj → 自己/最近/直接`).
-- **Ergonomic 26-Key Proportions, Widened Vector Comma & 1-Tap Locked Symbol Panel**: Restores dedicated 1-tap **`符`** (two-column categorized symbol library with a **`🔒 Lock`** toggle for continuous symbol entry) and **`123`** (3-zone split numpad) keys on the bottom-left; widens the comma key by **+26%** with an optically centered custom vector glyph; unifies all 26 letter keys at `1.00` width with top-right sub-symbols, edge hit-absorbers, and a left word-length filter rail in the expanded candidate drawer.
+### 0. 291K Permissive Lexicon, On-Device Surrounding Context, Trailing-Period-Free Voice & 1-Tap Rich-Emoji Backspace (`New in v2.5`)
+- **291,099 Permissive Bilingual Entries + 83,743 Spoken Dialogue Bigrams**: Off-heap `crisptype_mmap.bin` expands to **235,020 Chinese entries, 56,079 full A–Z English entries, and 83,743 conversational bigrams**, supporting 56-character single-buffer CN+EN mixed sentences, valid-Quanpin fat-finger frequency-ratio rescue (`keyu → 可以`, `shutu → 输入`, `zhudao → 知道`), Slot #2 progressive prefix preservation, incomplete trailing syllable completion, and `<4.0s` immediate-Backspace negative-feedback unlearning.
+- **100% On-Device Surrounding Editor Context (`beforeCursor` + `afterCursor`) & Spoken Mandarin Calibration**: Reads surrounding editor context locally in non-sensitive fields for bidirectional collocation glue, package-scoped session Cache-LM, and 6-domain homophone disambiguation, paired with per-syllable character familiarity checks that demote archaic literary homophones.
+- **Self-Healing Lexicon Architecture, Two-Thumb Rollover & 1-Tap Rich-Emoji Backspace**: Enables `android:largeHeap` with `<10ms` core lexicon instant warm-up; eliminates accidental long-press triggers during fast two-thumb rollover typing with a floating keycap magnifier; dispatches genuine `KEYCODE_DEL` for chat custom `ImageSpan` emojis (`[庆祝]`) and `@mentions` so they delete cleanly in **1 tap** while keeping atomic multi-codepoint Unicode ZWJ/flag/skin-tone deletion.
+- **Smart Trailing-Period Removal for Chinese Voice & 2026 On-Device SLM Presets**: Strips stiff trailing declarative periods in Chinese/Cantonese voice dictation (preserving mid-sentence punctuation, `?`/`!`, and Japanese Kana `。`), and adds `MiniCPM5-1B`, `MNN-Pocket-0.3B`, `Qwen3.5-2B`, `Hunyuan-1.8B`, and `Gemma-4-E2B` presets.
 
-### 1. 5 Mainstream Shuangpin Schemas, Single-Buffer CN+EN Mixed Lattice & Off-Heap `mmap` Lexicon (`New in v2.0`)
-- **Quanpin + 5 Shuangpin Schemas (100% 415-Syllable Coverage)**: Supports **Full Pinyin (default), Xiaohe, Ziranma, Microsoft, Common (`; = ing`), and Smart ABC** with an automatic dedicated `;` key on Row 2 for semicolon-final schemas.
-- **Single-Buffer Chinese + English Mixed Lattice**: Type continuous mixed sentences in Chinese mode without switching layouts (`wozaiyonggithubxiedaima` → `我在用GitHub写代码`, `mingtiankaizoomhuiyi` → `明天开Zoom会议`, `fageemail` → `发个email`, `maileiphone` → `买了iPhone`), with Pinyin-collision protection (`women` stays `我们`) and ~120 canonical tech/brand casings.
-- **Zero-Copy `MappedByteBuffer` Binary Lexicon & Candidate Long-Press Pin/Delete**: Page-aligned uncompressed `crisptype_mmap.bin` packs **205,247 Chinese entries, 25,037 English entries, and 6,408 sorted 64-bit FNV-1a Mandarin Bigrams** (`O(log B)` zero-heap lookup). Long-press any candidate chip to **Pin to #1, Delete, or Undo Delete**.
+### 1. Velocity-Gated Dual Gestures, Ergonomic Vector-Comma 26-Key Layout & Locked Symbol Library (`v2.3 – v2.4`)
+- **Dual Horizontal Gestures**: Slow horizontal glide (`< 750 dp/s`) scrubs the cursor smoothly; fast horizontal flick (`>= 760 dp/s`) toggles left/right one-handed mode.
+- **Ergonomic 26-Key Proportions across All Android 8.0–16 Phones**: Dedicated 1-tap **`符`** (two-column categorized symbol library with **`🔒 Lock`** continuous entry) and **`123`** (split numpad), **+26% widened** optical vector comma, and universal Android 8.0–16 navigation-bar inset & rounded-corner adaptation.
 
-### 2. Android 11+ Native Inline Autofill & Clipboard Security (`New in v2.0`)
-- **System Inline Autofill**: Zero-`androidx` implementation of the Android 11+ (`API 30+`) `InlineSuggestionsRequest` v1 wire protocol, rendering password manager credentials, Passkeys, and system autofill chips directly inside the keyboard top bar.
-- **Sensitive-Clip Privacy & 3-Minute OTP Chip**: Honors Android 13+ `ClipDescription.EXTRA_IS_SENSITIVE` (never persists copied passwords), auto-expires unpinned clips after 1 hour, and extracts 4–8 digit SMS/email verification codes into a one-tap chip while filtering out years, prices, and card tail numbers.
-- **Auto-Incognito & Context-Aware Initial Mode**: Honors `IME_FLAG_NO_PERSONALIZED_LEARNING` and password fields by pausing all word/bigram learning, and automatically starts in English mode inside terminal apps (e.g. Termux, SSH) and URL/email fields.
+### 2. 5 Mainstream Shuangpin Schemas, Single-Buffer CN+EN Mixed Lattice & Off-Heap `mmap` Lexicon (`v2.0+`)
+- **Quanpin + 5 Shuangpin Schemas (100% 415-Syllable Coverage)**: Supports **Full Pinyin (default), Xiaohe, Ziranma, Microsoft, Common (`; = ing`), and Smart ABC** with long-press candidate **Pin to #1, Delete, or Undo Delete**.
 
-### 3. Dynamic Date/Lunar/Calculator Macros, Smart Alternating Quotes & 4-Tier Linear-Motor Haptics (`New in v2.0`)
-- **Dynamic Macros & Inline Calculator**: Type `rq`/`date`, `sj`/`time`, `xq`, `dt`, `ts`, or `nl`/`lunar` for instant date, time, weekday, timestamp, and traditional Chinese Lunar calendar candidates; type `=128*3.5` or `v128*3.5` for exact `BigDecimal`-rounded math (`448` / `128*3.5=448`), plus inline Emoji decorators.
-- **Smart Alternating Quotes & Ergonomic Customization**: Context-aware alternating `“` / `”` quotes, optional **dedicated top `1–0` Number Row**, **5-tier keyboard height scaling (`90%–115%`)**, **4-tier X-axis linear-motor semantic haptics**, smart contextual `.` / `,` / `:` (preserving unconfirmed URL tokens like `www.baidu.com`), and automatic Caps-Lock reset on keyboard close.
-
-### 4. Pre-Warmed Whole-Sentence Offline Streaming Speech & Post-Edit Hotword Evolution
-- **Instant Space-Hold Dictation**: Asynchronously pre-warms the selected `sherpa-onnx` offline recognizer and RAM-resident `Silero-VAD`; streams interim text live while speaking and performs whole-sentence decoding + `< 0.2ms` lossless filler removal on release.
-- **On-Device Voice Post-Edit Learning (`New in v2.0`)**: When you backspace and type a proper-noun correction immediately after voice dictation, CrispType offers a one-tap banner to add the word into your local voice hotword and homophone-rectification table.
-
-### 5. Local Input Statistics & SAF `.zip` Offline Backup/Restore
-- Local-only statistics dashboard (voice/typing character counts, active WPM, bilingual share bar, on-device ratio, and live network endpoint ledger) paired with Zip-Slip-hardened **Android SAF `.zip` export & restore** (automatically stripping private cloud API keys on export).
+### 3. Android 11+ Native Inline Autofill, Dynamic Macros & Post-Edit Voice Learning (`v2.0+`)
+- **System Inline Autofill & Clipboard Security**: Zero-`androidx` `InlineSuggestionsRequest` v1 for password managers and Passkeys, Android 13+ `EXTRA_IS_SENSITIVE` password masking, and 3-minute OTP quick-fill chips.
+- **Dynamic Macros, Exact Calculator & Post-Edit Hotwords**: `rq`, `sj`, `xq`, `dt`, `ts`, `nl` date/time/lunar candidates, `=128*3.5` / `v128*3.5` exact `BigDecimal` math, and one-tap voice hotword learning after backspace corrections.
 
 ## 7-Tier On-Device ASR Matrix
 
@@ -235,15 +224,16 @@ CrispType inspects ARM CPU ISA extensions (`asimddp` / `i8mm`), core count, and 
 
 ## Installation & Reproducible Build
 
-1. Download **`CrispType-android-arm64-v2.4.0.apk`** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) (`arm64-v8a`, Android 8.0 – Android 16).
+1. **Direct Latest APK**: Click [**Download Latest Release APK**](https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk), or download **[`CrispType-android-arm64-v2.5.0.apk`](https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk)** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) or [**crisptype.exusiai.uk**](https://crisptype.exusiai.uk/) (`arm64-v8a`, all Android 8.0 – Android 16 phones).
 2. Open **CrispType (轻言)** and follow the two-step setup wizard (**Enable IME** → **Select CrispType**).
 3. *(Optional)* Download any **`Recommended`** offline voice model in Settings for 100% offline streaming dictation.
 
-> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`). Installing `v2.4.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
+> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`, current APK SHA-256: `c14d4615bdd32ea43a8e23f852f15530824ae04c525648b27a7df38c5fb5cd44`). Installing `v2.5.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
 
 ```bash
-# Materialize adaptive icons & compile off-heap mmap binary dictionary
-pip install pillow
+# Build permissive 291K lexicons, adaptive icons & off-heap mmap binary dictionary
+pip install pillow wordfreq
+python3 scripts/build_permissive_lexicons.py
 python3 scripts/materialize_v173_assets.py
 python3 scripts/compile_binary_lexicon.py
 
@@ -251,7 +241,7 @@ python3 scripts/compile_binary_lexicon.py
 ./gradlew assembleRelease
 ```
 
-See [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml) for the standalone command-line Android SDK (`aapt2` + `kotlinc 2.0.21` + `d8` + `sherpa-onnx v2.0.4`) build pipeline.
+See [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml) for the standalone command-line Android SDK (`aapt2` + `kotlinc 2.0.21` + `d8` + `sherpa-onnx v2.0.4`) build and automatic README/website release sync pipeline.
 
 ## License
 

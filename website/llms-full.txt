@@ -4,42 +4,37 @@
 - **Author**: Zhuang Mengjin (https://me.exusiai.uk/, GitHub: https://github.com/Lee-Juntong)
 - **Canonical Website**: https://crisptype.exusiai.uk/
 - **Open-Source Repository**: https://github.com/Lee-Juntong/CrispType
-- **Latest Release**: `v2.4.0` (published 2026-12-31)
-- **Download URL**: https://github.com/Lee-Juntong/CrispType/releases/download/v2.4.0/CrispType-android-arm64-v2.4.0.apk (`16.4 MB`)
-- **Supported Platform**: Android 8.0 to Android 16 (`arm64-v8a`)
+- **Latest Release**: `v2.5.0` (published 2027-01-01)
+- **Download URL**: https://github.com/Lee-Juntong/CrispType/releases/download/v2.5.0/CrispType-android-arm64-v2.5.0.apk (`17.9 MB`, permanent latest alias: https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)
+- **Supported Platform**: All Android 8.0 to Android 16 phones (`arm64-v8a`, `minSdk 26`, `targetSdk 34`)
+- **APK SHA-256**: `c14d4615bdd32ea43a8e23f852f15530824ae04c525648b27a7df38c5fb5cd44`
 - **Signing Certificate SHA-256**: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae` (persistent across releases so in-place upgrades keep all downloaded models, vocabulary, hotwords, and local stats)
 - **License**: MIT + No Capture License (`MITNC-1.1`, `SPDX-License-Identifier: LicenseRef-MITNC-1.1`)
 
----
-
 ## Why CrispType Exists
 
-Mobile keyboard users typically face an undesirable choice between keyboards tied to a single super-app ecosystem and commercial cloud keyboards carrying opaque telemetry, cloud vocabulary profiling, and closed-source audio uploads. CrispType is an independent, ecosystem-agnostic Android Input Method Engine (IME) designed to run maximum intelligence on device while making every byte of network activity 100% transparent and auditable.
-
----
+Mobile keyboard users typically face an undesirable choice between keyboards tied to a single super-app ecosystem and commercial cloud keyboards carrying opaque telemetry, cloud vocabulary profiling, and closed-source audio uploads. CrispType is an independent, vendor-neutral Android Input Method Engine (IME) for all Android 8.0–16 devices designed to run maximum intelligence on device while making every byte of network activity 100% transparent and auditable.
 
 ## Data-Flow Architecture (Zero Telemetry by Default)
 
 1. **Default On-Device Sandbox (`0 bytes` sent)**:
-   - Keystrokes, personal frequency weights, pinned candidates, custom hotwords, and local statistics remain strictly inside the Android app sandbox.
+   - Keystrokes, cursor-surrounding editor context (`beforeCursor` + `afterCursor`), personal frequency weights, pinned candidates, custom hotwords, and local statistics remain strictly inside the Android app sandbox.
    - Microphone capture (16 kHz) runs locally through RAM-cached `Silero-VAD` and `Sherpa-ONNX` offline speech recognition models.
-   - Android 13+ `ClipDescription.EXTRA_IS_SENSITIVE` prevents copied passwords from entering clipboard history or disk storage.
+   - Android 13+ `ClipDescription.EXTRA_IS_SENSITIVE` prevents copied passwords from entering clipboard history or disk storage, and password/OTP/URI/number fields automatically isolate personalized learning.
    - Android SAF `.zip` local backup/restore enforces Zip-Slip path-traversal validation and automatically strips any private cloud API keys upon export.
 2. **Public Read-Only Pulls (Explicit User Opt-In)**:
    - Offline ASR weights download one-way from HuggingFace or ModelScope only when manually tapped in Settings.
    - Optional public incremental hotword dictionaries (`.dict.yaml`) sync from GitHub and can be disabled anytime.
-3. **Optional BYOK Cloud Speech API (OFF by Default)**:
-   - When explicitly enabled with a user-supplied API key, CrispType connects directly over HTTPS to user-configured endpoints (Alibaba Cloud Bailian, SiliconFlow, Groq, or a local `127.0.0.1` loopback model) with zero developer relay servers.
-
----
+3. **Optional BYOK Cloud Speech & Local Loopback SLM API (OFF by Default)**:
+   - When explicitly enabled with a user-supplied API key or local `127.0.0.1` loopback endpoint (`MiniCPM5-1B`, `MNN-Pocket-0.3B`, `Qwen3.5-2B`, `Hunyuan-1.8B`, `Gemma-4-E2B`), CrispType connects directly with zero developer relay servers.
 
 ## Technical Highlights & Specifications
 
-### Bilingual Typing, Shuangpin & Zero-Copy `mmap` Lexicon
-- **Zero-Copy Binary Dictionary (`crisptype_mmap.bin`)**: Page-aligned uncompressed APK asset loaded via `MappedByteBuffer`, packing **205,247 Chinese entries**, **25,037 English entries**, and **6,408 sorted 64-bit FNV-1a Mandarin bigrams** with `O(log B)` zero-heap binary search.
+### Bilingual Typing, Surrounding Context, Shuangpin & Zero-Copy `mmap` Lexicon
+- **Zero-Copy Binary Dictionary (`crisptype_mmap.bin`)**: Page-aligned uncompressed APK asset loaded via `MappedByteBuffer`, packing **235,020 Chinese entries**, **56,079 English entries**, and **83,743 sorted 64-bit FNV-1a Mandarin bigrams** (`291,099` total permissive entries) with `O(log B)` zero-heap binary search and `<10 ms` core lexicon self-healing.
+- **100% On-Device Surrounding Editor Context**: Reads `beforeCursor` (120 chars) and `afterCursor` (36 chars) locally in non-sensitive fields to drive bidirectional collocation glue, package-scoped session Cache-LM, and 6-domain homophone disambiguation (AI/code, math/academia, office, finance/law, daily chat, shopping).
 - **Full Pinyin + 5 Shuangpin Schemas (415 syllables)**: Full Pinyin (default), Xiaohe (小鹤), Ziranma (自然码), Microsoft (微软), Common (通用 `; = ing`), and Smart ABC (智能 ABC).
-- **Single-Buffer CN+EN Mixed Lattice**: Continuous mixed Chinese/English input without switching keyboard modes (e.g., `wozaiyonggithubxiedaima` -> `我在用GitHub写代码`, `mingtiankaizoomhuiyi` -> `明天开Zoom会议`, `maileiphone` -> `买了iPhone`), with Pinyin collision protection (`women` stays `我们`) and ~120 canonical tech/brand casings.
-- **8105 Modern Character Calibration**: Top-8 characters across all 414 Mandarin syllables calibrated to modern 8105 standards, strict Pinyin-scoped polyphone learning isolation, and full-span Jianpin precedence.
+- **56-Character Single-Buffer CN+EN Mixed Lattice & Fat-Finger Rescue**: Continuous mixed Chinese/English input without switching keyboard modes, valid-Quanpin fat-finger frequency-ratio rescue (`keyu -> 可以`, `shutu -> 输入`, `zhudao -> 知道`), Slot #2 progressive prefix preservation, incomplete trailing syllable completion, and `<4.0 s` immediate-Backspace negative-feedback unlearning.
 
 ### 7-Tier On-Device Offline ASR Matrix (`Sherpa-ONNX` + `Silero-VAD`)
 Automatic ARM CPU ISA (`asimddp` / `i8mm`) and RAM detection highlights the optimal tier per phone:
@@ -51,14 +46,12 @@ Automatic ARM CPU ISA (`asimddp` / `i8mm`) and RAM detection highlights the opti
 6. **FireRedASR2-AED 1.1B** — `1.46 GB` — ZH/EN — 12 GB+ flagships (Snapdragon 8 Gen 2/3/Elite, Dimensity 9300+) + standalone `CT-Transformer` punctuation
 7. **Qwen3-ASR 1.7B (INT8)** — `2.24 GB` — 52 languages/dialects — 12 GB/16 GB+ top flagships
 
-Includes pre-warmed spacebar-hold streaming dictation, `< 0.2 ms` lossless oral filler/disfluency stripping, `v2.4.0` full-scenario real-time streaming recovery, and on-device post-edit hotword learning when backspacing to correct proper nouns.
+Includes pre-warmed spacebar-hold streaming dictation, `< 0.2 ms` lossless oral filler stripping, smart Chinese trailing-period removal (preserving mid-sentence punctuation, `?`/`!`, and Japanese Kana `。`), and on-device post-edit hotword learning.
 
-### Security, Ergonomics & Productivity
+### Security, Universal Android Ergonomics & Productivity
 - **Android 11+ Native Inline Autofill (`API 30+`)**: Zero-`androidx` implementation of `InlineSuggestionsRequest` v1 supporting password managers and Passkeys directly in the candidate bar.
-- **v2.4.0 Dual-Mode Gestures & 26-Key Layout**: Slow-glide cursor navigation and fast-swipe one-handed mode, +26% widened optical vector comma, 1-tap `符` two-column locked symbol library, split `123` numpad, optional top `1–0` number row, 5-tier keyboard height (`90%–115%`), and 4-tier X-axis linear-motor semantic haptics.
-- **Inline Macros & Calculator**: `rq`/`date`, `sj`/`time`, `xq`, `dt`, `ts`, `nl`/`lunar` dynamic candidates; `=128*3.5` / `v128*3.5` exact `BigDecimal` calculator; smart alternating Chinese quotes.
-
----
+- **1-Tap Rich `ImageSpan` Emoji & `@Mention` Backspace**: Dispatches genuine `KEYCODE_DEL` events for host rich spans (`[庆祝]`, `@member`) while preserving atomic multi-codepoint Unicode ZWJ/flag/skin-tone cluster deletion (`delUnits > 2`).
+- **Dual-Mode Gestures, Two-Thumb Rollover & 26-Key Layout**: Slow-glide cursor navigation and fast-swipe one-handed mode, two-thumb rollover hold-guard with floating keycap magnifier, +26% widened optical vector comma, 1-tap `符` two-column locked symbol library, split `123` numpad, optional top `1–0` number row, 5-tier keyboard height (`90%–115%`), and 4-tier X-axis linear-motor semantic haptics across all Android 8.0–16 devices.
 
 ## License Summary (`MITNC-1.1`)
 
