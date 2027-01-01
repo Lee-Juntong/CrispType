@@ -1374,7 +1374,7 @@ class CrispTypeInputMethodService : InputMethodService() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
             strokeWidth = dp(2.2f).toFloat()
         }
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
