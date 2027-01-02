@@ -4,7 +4,7 @@
 - **Author**: Zhuang Mengjin (https://me.exusiai.uk/, GitHub: https://github.com/Lee-Juntong)
 - **Canonical Website**: https://crisptype.exusiai.uk/
 - **Open-Source Repository**: https://github.com/Lee-Juntong/CrispType
-- **Latest Release**: `v2.6.0` (published 2027-01-01)
+- **Latest Release**: `v2.6.0` (published 2027-01-02)
 - **Download URL**: https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk (`60.6 MB`, permanent latest alias: https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)
 - **Supported Platform**: All Android 8.0 to Android 16 phones (`arm64-v8a`, `minSdk 26`, `targetSdk 34`)
 - **APK SHA-256**: `6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a`
