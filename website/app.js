@@ -6,7 +6,6 @@
   const CACHE_TTL_MS = 5 * 60 * 1000;
 
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const hoverPointerQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
 
   // 0. Live GitHub Latest-Release Auto-Hydration
   const applyReleasePayload = (rel) => {
@@ -92,30 +91,239 @@
 
   hydrateLatestRelease();
 
-  // 1. Topbar scroll-progress hairline
-  let scrollRaf = 0;
-  const updateScrollProgress = () => {
-    scrollRaf = 0;
-    const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    const p = Math.min(1, Math.max(0, window.scrollY / max));
-    document.documentElement.style.setProperty('--scroll-p', p.toFixed(4));
+  // 1. Anime.js-Style Continuous Scroll-Linked Choreography ("滑一点出一点")
+  // Smooth damped interpolation driven directly by viewport scroll position.
+  const rulerSecEl = document.getElementById('ruler-sec');
+  const rulerYEl = document.getElementById('ruler-y');
+  const navLinks = [...document.querySelectorAll('.nav-links a[data-nav]')];
+  const trackedSections = ['top', 'boundary', 'features', 'asr', 'verify']
+    .map((id, idx) => ({ id, idx, el: document.getElementById(id) }))
+    .filter((s) => s.el);
+
+  const lexiconEl = document.querySelector('[data-lexicon-total]');
+  const lexiconTarget = lexiconEl
+    ? parseInt((lexiconEl.textContent || '').replace(/[^\d]/g, ''), 10) || 1897417
+    : 0;
+
+  const scrubNodes = [...document.querySelectorAll('[data-scrub], [data-scrub-row]')].map((el) => ({
+    el,
+    isRow: el.hasAttribute('data-scrub-row'),
+    isDraw: el.hasAttribute('data-scrub-draw'),
+    order: Number(el.dataset.scrubOrder || 0),
+    current: 1,
+    target: 1,
+  }));
+
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const easeOutQuad = (t) => 1 - (1 - t) * (1 - t);
+
+  let scrubRaf = 0;
+
+  const computeTargets = () => {
+    const vh = Math.max(1, window.innerHeight);
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - vh);
+    const y = window.scrollY;
+    const pageP = clamp01(y / maxScroll);
+    document.documentElement.style.setProperty('--scroll-p', pageP.toFixed(4));
+
+    if (rulerYEl) {
+      rulerYEl.textContent = `Y ${String(Math.round(y)).padStart(4, '0')}`;
+    }
+
+    // Active section indicator in topbar + margin coordinate ruler
+    let activeIdx = 0;
+    let activeId = '';
+    const probeY = y + vh * 0.36;
+    trackedSections.forEach((sec) => {
+      if (sec.el.offsetTop <= probeY) {
+        activeIdx = sec.idx;
+        activeId = sec.id;
+      }
+    });
+    if (rulerSecEl) {
+      rulerSecEl.textContent = `0${activeIdx}/04`;
+    }
+    navLinks.forEach((link) => {
+      link.classList.toggle('is-current', link.dataset.nav === activeId);
+    });
+
+    if (reducedMotionQuery.matches) {
+      scrubNodes.forEach((node) => {
+        node.target = 1;
+        node.current = 1;
+        node.el.style.setProperty('--p', '1');
+        if (node.isDraw) node.el.style.setProperty('--draw-p', '1');
+      });
+      if (lexiconEl && lexiconTarget) {
+        lexiconEl.textContent = lexiconTarget.toLocaleString('en-US');
+      }
+      return;
+    }
+
+    // Near bottom of document, smoothly ramp remaining elements to 1 so nothing gets stranded
+    const distFromBottom = maxScroll - y;
+    const bottomBoost = distFromBottom < 140 ? clamp01(1 - distFromBottom / 140) : 0;
+
+    scrubNodes.forEach((node) => {
+      const rect = node.el.getBoundingClientRect();
+      // Progressive scroll corridor ("滑一点出一点"): table rows already stagger naturally via rect.top
+      const startY = node.isRow ? vh * 1.00 : vh * 0.98 - node.order * 28;
+      const endY = node.isRow ? vh * 0.72 : vh * 0.48 - node.order * 28;
+      const span = Math.max(160, startY - endY);
+      const raw = clamp01((startY - rect.top) / span);
+      node.target = Math.max(raw, bottomBoost);
+    });
   };
 
-  const scheduleScrollProgress = () => {
-    if (!scrollRaf) {
-      scrollRaf = window.requestAnimationFrame(updateScrollProgress);
+  const renderScrubFrame = () => {
+    scrubRaf = 0;
+    let needsMore = false;
+
+    scrubNodes.forEach((node) => {
+      const diff = node.target - node.current;
+      if (Math.abs(diff) > 0.002) {
+        node.current += diff * 0.14;
+        needsMore = true;
+      } else {
+        node.current = node.target;
+      }
+      const eased = easeOutQuad(clamp01(node.current));
+      node.el.style.setProperty('--p', eased.toFixed(4));
+      if (node.isDraw) {
+        node.el.style.setProperty('--draw-p', eased.toFixed(4));
+      }
+    });
+
+    // Scrub the 1,897,417 lexicon number continuously with its card's scroll progress
+    if (lexiconEl && lexiconTarget) {
+      const card = lexiconEl.closest('[data-scrub]');
+      const cardNode = card ? scrubNodes.find((n) => n.el === card) : null;
+      const p = cardNode ? easeOutQuad(clamp01(cardNode.current)) : 1;
+      const displayVal = p >= 0.995 ? lexiconTarget : Math.round(lexiconTarget * p);
+      lexiconEl.textContent = displayVal.toLocaleString('en-US');
+    }
+
+    if (needsMore) {
+      scrubRaf = window.requestAnimationFrame(renderScrubFrame);
     }
   };
 
-  window.addEventListener('scroll', scheduleScrollProgress, { passive: true });
-  window.addEventListener('resize', scheduleScrollProgress, { passive: true });
-  updateScrollProgress();
+  const kickScrub = (snap = false) => {
+    computeTargets();
+    if (snap) {
+      scrubNodes.forEach((node) => {
+        node.current = node.target;
+      });
+    }
+    if (!scrubRaf) {
+      scrubRaf = window.requestAnimationFrame(renderScrubFrame);
+    }
+  };
 
-  // 2. Interactive Hero Workbench (cancelable decode + radial keycap stagger + waveform)
+  if (!reducedMotionQuery.matches) {
+    document.documentElement.classList.add('has-scrub');
+  }
+  kickScrub(true);
+
+  window.addEventListener('scroll', () => kickScrub(false), { passive: true });
+  window.addEventListener('resize', () => kickScrub(false), { passive: true });
+
+  // 2. Interactive Hero Workbench (Live Typeable QWERTY + Clickable Candidates + Modes)
   const formatToday = () => {
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  // Compact on-device demo lexicon for honest live clicking on any QWERTY keycap
+  const MINI_LEXICON = [
+    ['wojuede', '我觉得'],
+    ['jiashang', '加上'],
+    ['haoyong', '好用'],
+    ['crisptype', 'CrispType'],
+    ['qingyan', '轻言'],
+    ['shurufa', '输入法'],
+    ['shuangpin', '双拼'],
+    ['zhongwen', '中文'],
+    ['yingwen', '英文'],
+    ['jintian', '今天'],
+    ['mingtian', '明天'],
+    ['android', 'Android'],
+    ['github', 'GitHub'],
+    ['sherpa', 'Sherpa'],
+    ['silero', 'Silero'],
+    ['yuyin', '语音'],
+    ['lixian', '离线'],
+    ['bendi', '本地'],
+    ['yinsi', '隐私'],
+    ['nihao', '你好'],
+    ['xiexie', '谢谢'],
+    ['beijing', '北京'],
+    ['shanghai', '上海'],
+    ['neon', 'Neon'],
+    ['astra', 'Astra'],
+    ['mmap', 'mmap'],
+    ['wo', '我'],
+    ['ni', '你'],
+    ['ta', '他'],
+    ['hao', '好'],
+    ['de', '的'],
+    ['shi', '是'],
+    ['bu', '不'],
+    ['hen', '很'],
+    ['kuai', '快'],
+    ['ai', 'AI'],
+    ['rq', formatToday()],
+    ['nl', '农历腊月'],
+    ['ts', String(Math.floor(Date.now() / 1000))],
+  ];
+
+  const decodeLiveBuffer = (raw) => {
+    const clean = raw.toLowerCase().trim();
+    if (!clean) {
+      return {
+        output: 'Start clicking keys…',
+        candidates: ['我觉得Neon加上Astra好用', '轻言输入法', 'CrispType'],
+        traceHead: 'Live lattice buffer',
+        trace: [['buffer', 'empty']],
+      };
+    }
+
+    const pairs = [];
+    let i = 0;
+    while (i < clean.length) {
+      let matched = false;
+      for (const [k, v] of MINI_LEXICON) {
+        if (clean.startsWith(k, i)) {
+          pairs.push([k, v]);
+          i += k.length;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        const ch = clean[i];
+        if (pairs.length && pairs[pairs.length - 1][0] === pairs[pairs.length - 1][1]) {
+          pairs[pairs.length - 1][0] += ch;
+          pairs[pairs.length - 1][1] += ch;
+        } else {
+          pairs.push([ch, ch]);
+        }
+        i += 1;
+      }
+    }
+
+    const joined = pairs.map(([, v]) => v).join('');
+    const second = pairs.length > 1 ? pairs.slice(0, -1).map(([, v]) => v).join('') : clean.toUpperCase();
+    const third = clean;
+    const candidates = [...new Set([joined, second, third])].slice(0, 3);
+
+    return {
+      output: joined,
+      candidates,
+      traceHead: 'Live lattice segmentation',
+      trace: pairs.slice(0, 6),
+    };
   };
 
   const DEMOS = {
@@ -125,7 +333,7 @@
       listening: false,
       inLabel: 'Raw keystroke buffer',
       input: 'wojuedeneonjiashangastrahaoyong',
-      inMeta: '56-char single-buffer CN + EN without mode switch',
+      inMeta: 'Click any keycap to type live · 56-char CN + EN buffer',
       outLabel: 'Committed output',
       output: '我觉得Neon加上Astra好用',
       outMeta: 'Off-heap mmap lookup (1,840,046 ZH + 57,382 EN)',
@@ -205,6 +413,7 @@
   };
 
   const buttons = [...document.querySelectorAll('[data-demo]')];
+  const resetBtn = document.getElementById('demo-reset');
   const elStatus = document.getElementById('demo-status');
   const elWave = document.getElementById('demo-wave');
   const elWaveLabel = document.getElementById('demo-wave-label');
@@ -225,6 +434,8 @@
   let decodeRaf = 0;
   let rippleTimers = [];
   let currentMode = 'mixed';
+  let customTyping = false;
+  let liveBuffer = '';
   let seqTimer = 0;
   let seqIdx = 0;
   let seqPaused = false;
@@ -240,12 +451,12 @@
 
   const startAmbientSequence = () => {
     stopAmbientSequence();
-    if (reducedMotionQuery.matches || seqPaused || !latticeVisible) return;
+    if (reducedMotionQuery.matches || seqPaused || !latticeVisible || customTyping) return;
     const seq = (DEMOS[currentMode] && DEMOS[currentMode].sequence) || [];
     if (!seq.length) return;
     seqIdx = 0;
     seqTimer = window.setInterval(() => {
-      if (seqPaused || !latticeVisible || reducedMotionQuery.matches) {
+      if (seqPaused || !latticeVisible || reducedMotionQuery.matches || customTyping) {
         stopAmbientSequence();
         return;
       }
@@ -253,7 +464,7 @@
       const kc = keycapByKey.get(seq[seqIdx % seq.length]);
       if (kc) kc.classList.add('is-pulse');
       seqIdx += 1;
-    }, 220);
+    }, 240);
   };
 
   const cancelInFlightDemo = () => {
@@ -268,20 +479,34 @@
     keycaps.forEach((k) => k.classList.remove('is-ripple', 'is-pulse'));
   };
 
+  const flashCommitted = (text) => {
+    if (!elOut) return;
+    elOut.textContent = text;
+    elOut.classList.add('is-committed');
+    window.setTimeout(() => elOut.classList.remove('is-committed'), 260);
+  };
+
   const renderCandidates = (items) => {
     if (!elCandidates || !Array.isArray(items)) return;
     elCandidates.replaceChildren();
     items.forEach((label, idx) => {
-      const chip = document.createElement('span');
-      chip.className = idx === 0 ? 'candidate-chip candidate-chip--primary is-entering' : 'candidate-chip is-entering';
-      chip.style.setProperty('--stagger-delay', `${idx * 35}ms`);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = idx === 0 ? 'candidate-btn candidate-btn--primary' : 'candidate-btn';
       const num = document.createElement('span');
-      num.className = 'candidate-chip__idx';
+      num.className = 'candidate-btn__idx';
       num.textContent = String(idx + 1);
       const text = document.createElement('span');
       text.textContent = label;
-      chip.append(num, text);
-      elCandidates.appendChild(chip);
+      btn.append(num, text);
+      btn.addEventListener('click', () => {
+        elCandidates.querySelectorAll('.candidate-btn').forEach((b) => {
+          b.classList.remove('candidate-btn--primary');
+        });
+        btn.classList.add('candidate-btn--primary');
+        flashCommitted(label);
+      });
+      elCandidates.appendChild(btn);
     });
   };
 
@@ -289,20 +514,19 @@
     if (elTraceHead && head) elTraceHead.textContent = head;
     if (!elTrace || !Array.isArray(pairs)) return;
     elTrace.replaceChildren();
-    pairs.forEach(([lhs, rhs], idx) => {
-      const chip = document.createElement('span');
-      chip.className = 'trace-chip is-entering';
-      chip.style.setProperty('--stagger-delay', `${idx * 35}ms`);
+    pairs.forEach(([lhs, rhs]) => {
+      const token = document.createElement('span');
+      token.className = 'trace-token';
       const left = document.createElement('span');
       left.textContent = lhs;
       const arrow = document.createElement('span');
-      arrow.className = 'trace-chip__arrow';
+      arrow.className = 'trace-token__arrow';
       arrow.textContent = '→';
       const right = document.createElement('span');
-      right.className = 'trace-chip__val';
+      right.className = 'trace-token__val';
       right.textContent = rhs;
-      chip.append(left, arrow, right);
-      elTrace.appendChild(chip);
+      token.append(left, arrow, right);
+      elTrace.appendChild(token);
     });
   };
 
@@ -312,12 +536,12 @@
       const r = Number(kc.dataset.row || 0);
       const c = Number(kc.dataset.col || 0);
       const dist = Math.hypot(r - originRow, c - originCol);
-      const delay = Math.round(dist * 24);
+      const delay = Math.round(dist * 22);
       const onTimer = window.setTimeout(() => {
         kc.classList.add('is-ripple');
         const offTimer = window.setTimeout(() => {
           kc.classList.remove('is-ripple');
-        }, 170);
+        }, 140);
         rippleTimers.push(offTimer);
       }, delay);
       rippleTimers.push(onTimer);
@@ -335,7 +559,7 @@
     const inChars = Array.from(inText);
     const outChars = Array.from(outText);
     const start = performance.now();
-    const duration = 260;
+    const duration = 240;
 
     const tick = (now) => {
       const progress = Math.min(1, (now - start) / duration);
@@ -367,6 +591,8 @@
     const d = DEMOS[key];
     if (!d) return;
     currentMode = key;
+    customTyping = false;
+    liveBuffer = '';
     cancelInFlightDemo();
 
     buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.demo === key)));
@@ -390,6 +616,24 @@
     startAmbientSequence();
   };
 
+  const applyLiveTyping = () => {
+    const decoded = decodeLiveBuffer(liveBuffer);
+    if (elIn) elIn.textContent = liveBuffer || ' ';
+    if (elOut) elOut.textContent = decoded.output;
+    if (elInLabel) elInLabel.textContent = 'Live interactive keystroke buffer';
+    if (elWave) elWave.classList.remove('is-listening');
+    if (elWaveLabel) elWaveLabel.textContent = 'Live · 0 B sent';
+    if (elStatus) elStatus.textContent = 'Local sandbox: 0 B sent';
+
+    const used = new Set(liveBuffer.split(''));
+    keycaps.forEach((kc) => {
+      kc.classList.toggle('is-active', used.has(kc.dataset.key));
+    });
+
+    renderCandidates(decoded.candidates);
+    renderTrace(decoded.traceHead, decoded.trace);
+  };
+
   if (elLattice) {
     elLattice.addEventListener('pointerenter', () => {
       seqPaused = true;
@@ -408,23 +652,60 @@
     }
   }
 
+  // Wire initial preset candidate buttons immediately
+  renderCandidates(DEMOS.mixed.candidates);
   startAmbientSequence();
 
   buttons.forEach((btn, index) => {
     btn.addEventListener('click', () => setDemo(btn.dataset.demo, 0, index * 2.5 + 1));
   });
 
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => setDemo(currentMode, 0, 5));
+  }
+
   keycaps.forEach((kc) => {
     kc.addEventListener('click', () => {
       cancelInFlightDemo();
+      stopAmbientSequence();
+      const key = kc.dataset.key;
       const row = Number(kc.dataset.row || 1);
       const col = Number(kc.dataset.col || 4.5);
-      triggerKeycapRipple(row, col);
-      if (kc.dataset.key === 'space') {
-        const activeBtn = buttons.find((b) => b.getAttribute('aria-pressed') === 'true');
-        const nextMode = activeBtn && activeBtn.dataset.demo === 'asr' ? 'mixed' : 'asr';
+
+      if (key === 'space') {
+        if (customTyping && liveBuffer) {
+          const firstCand = elCandidates && elCandidates.querySelector('.candidate-btn span:last-child');
+          if (firstCand) flashCommitted(firstCand.textContent);
+          triggerKeycapRipple(row, col);
+          return;
+        }
+        const nextMode = currentMode === 'asr' ? 'mixed' : 'asr';
         setDemo(nextMode, row, col);
+        return;
       }
+
+      if (key === 'backspace') {
+        if (!customTyping) {
+          customTyping = true;
+          liveBuffer = (DEMOS[currentMode] && currentMode === 'mixed' ? DEMOS.mixed.input : 'nihao').slice(0, -1);
+        } else {
+          liveBuffer = liveBuffer.slice(0, -1);
+        }
+        applyLiveTyping();
+        return;
+      }
+
+      // Any A–Z key types into the live bilingual buffer
+      if (!customTyping) {
+        customTyping = true;
+        liveBuffer = '';
+      }
+      if (liveBuffer.length < 40) {
+        liveBuffer += key;
+      }
+      applyLiveTyping();
+      kc.classList.add('is-pulse');
+      window.setTimeout(() => kc.classList.remove('is-pulse'), 130);
     });
   });
 
@@ -446,138 +727,45 @@
     if (asrCountEl) {
       asrCountEl.textContent = `Showing ${visible} of ${asrRows.length} models`;
     }
+    // Recompute scroll scrub positions after table height changes
+    kickScrub(false);
   };
 
   asrFilterButtons.forEach((btn) => {
     btn.addEventListener('click', () => applyAsrFilter(btn.dataset.asrFilter));
   });
 
-  // 4. Progressive Enhancement Reveals (never leaves sections stuck at opacity: 0)
-  const revealNodes = [...document.querySelectorAll('[data-reveal]')];
-  const revealAll = () => {
-    revealNodes.forEach((el) => el.classList.add('is-visible'));
-  };
-
-  const revealHashTarget = () => {
-    const hash = window.location.hash;
-    if (!hash || hash === '#') return;
-    const target = document.getElementById(hash.slice(1));
-    if (!target) return;
-    target.querySelectorAll('[data-reveal]').forEach((el) => el.classList.add('is-visible'));
-    if (target.hasAttribute('data-reveal')) target.classList.add('is-visible');
-  };
-
-  if (!reducedMotionQuery.matches && 'IntersectionObserver' in window && revealNodes.length) {
-    revealNodes.forEach((el) => {
-      const rect = el.getBoundingClientRect();
-      if (rect.top < window.innerHeight * 0.96) {
-        el.classList.add('is-visible');
-      }
-    });
-    document.documentElement.classList.add('js-motion');
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-visible');
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.06, rootMargin: '0px 0px -16px 0px' }
-    );
-
-    revealNodes.forEach((el) => {
-      if (!el.classList.contains('is-visible')) {
-        observer.observe(el);
-      }
-    });
-
-    window.addEventListener('hashchange', revealHashTarget);
-    document.querySelectorAll('a[href^="#"]').forEach((link) => {
-      link.addEventListener('click', () => {
-        window.setTimeout(revealHashTarget, 40);
-      });
-    });
-
-    // Non-intrusive safety fallback so crawlers/full-page captures never see hidden sections
-    window.setTimeout(revealAll, 3500);
-
-    // Tabular odometer count-up for [data-lexicon-total] on first scroll into view
-    const lexiconEl = document.querySelector('[data-lexicon-total]');
-    if (lexiconEl) {
-      const targetNum = Number(String(lexiconEl.textContent || '').replace(/[^\d]/g, ''));
-      if (targetNum > 0) {
-        const countObserver = new IntersectionObserver(
-          (entries) => {
-            if (!entries[0].isIntersecting) return;
-            countObserver.disconnect();
-            const startTs = performance.now();
-            const dur = 750;
-            const step = (now) => {
-              const t = Math.min(1, (now - startTs) / dur);
-              const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
-              lexiconEl.textContent = Math.round(targetNum * eased).toLocaleString('en-US');
-              if (t < 1) window.requestAnimationFrame(step);
-              else lexiconEl.textContent = targetNum.toLocaleString('en-US');
-            };
-            window.requestAnimationFrame(step);
-          },
-          { threshold: 0.25 }
-        );
-        countObserver.observe(lexiconEl);
-      }
-    }
-  } else {
-    revealAll();
-  }
-
-  // 5. Subtle desktop pointer spotlight on elevated cards
-  if (hoverPointerQuery.matches && !reducedMotionQuery.matches) {
-    document.querySelectorAll('[data-spotlight]').forEach((card) => {
-      let cardRaf = 0;
-      card.addEventListener('pointermove', (e) => {
-        if (cardRaf) return;
-        const clientX = e.clientX;
-        const clientY = e.clientY;
-        cardRaf = window.requestAnimationFrame(() => {
-          cardRaf = 0;
-          const rect = card.getBoundingClientRect();
-          card.style.setProperty('--mx', `${(clientX - rect.left).toFixed(1)}px`);
-          card.style.setProperty('--my', `${(clientY - rect.top).toFixed(1)}px`);
-        });
-      });
-    });
-  }
-
-  // 6. Copy SHA-256 buttons (supports static data-copy and live data-copy-target="apk-sha256")
-  const bindCopy = (btn, getValue) => {
+  // 4. Copy SHA-256 checksum buttons
+  document.querySelectorAll('.copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const value = String(getValue() || '').trim();
-      if (!value) return;
+      let text = btn.dataset.copy || '';
+      if (!text && btn.dataset.copyTarget === 'apk-sha256') {
+        const el = document.querySelector('[data-apk-sha256]');
+        text = el ? el.textContent.trim() : '';
+      }
+      if (!text) return;
+
       try {
-        await navigator.clipboard.writeText(value);
-        btn.textContent = 'Copied';
+        await navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied ✓';
         btn.classList.add('is-copied');
         window.setTimeout(() => {
           btn.textContent = 'Copy';
           btn.classList.remove('is-copied');
         }, 1800);
       } catch {
-        btn.textContent = 'Copy';
+        // fallback selection if clipboard API is unavailable
+        const range = document.createRange();
+        const shaNode = btn.previousElementSibling;
+        if (shaNode) {
+          range.selectNodeContents(shaNode);
+          const sel = window.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }
       }
-    });
-  };
-
-  document.querySelectorAll('[data-copy]').forEach((btn) => {
-    bindCopy(btn, () => btn.dataset.copy);
-  });
-
-  document.querySelectorAll('[data-copy-target="apk-sha256"]').forEach((btn) => {
-    bindCopy(btn, () => {
-      const el = document.querySelector('[data-apk-sha256]');
-      return el ? el.textContent : '';
     });
   });
 })();
