@@ -582,7 +582,7 @@
       inMeta: 'Click keycaps or type directly (Pinyin, English, =math, rq/nl/ts)',
       outLabel: 'Committed output',
       output: '我觉得Neon加上Astra好用',
-      outMeta: 'Off-heap mmap lookup (1,840,046 ZH + 57,382 EN)',
+      outMeta: 'Web preview subset · Android app runs the full Off-heap mmap lookup (1,840,046 ZH + 57,382 EN), 420K bigrams & context LM',
       candidates: ['我觉得Neon加上Astra好用', '我觉得Neon', 'Astra'],
       traceHead: 'Lattice segmentation',
       trace: [
@@ -878,7 +878,7 @@
     if (elWave) elWave.classList.remove('is-listening');
     if (elWaveLabel) elWaveLabel.textContent = 'DP lattice · 0 B sent';
     if (elStatus) elStatus.textContent = 'Local sandbox: 0 B sent';
-    if (elOutMeta) elOutMeta.textContent = 'Web DP subset (20K core + 2026 hotwords) · Full 1.90M mmap lexicon in Android APK';
+    if (elOutMeta) elOutMeta.textContent = 'Web preview (20K core + 2026 hotwords) · Android app unlocks the full 1.90M mmap lexicon, 420K bigrams & context LM';
 
     const used = new Set(liveBuffer.toLowerCase().split(''));
     keycaps.forEach((kc) => {
