@@ -73,7 +73,7 @@ def parse_lexicon_counts() -> tuple[int, int, int]:
         )
         return cn_c, en_c, bg_c
 
-    return 1840035, 57382, 420000
+    return 1840046, 57382, 420000
 
 
 def read_existing_index_release_meta() -> tuple[str | None, str | None, str | None]:
@@ -375,6 +375,7 @@ def sync_website_index(ctx: dict[str, str]) -> bool:
         ("website/tokens.css", r"(\./tokens\.css\?v=)[0-9a-zA-Z_-]+", "index.html tokens.css asset hash"),
         ("website/base.css", r"(\./base\.css\?v=)[0-9a-zA-Z_-]+", "index.html base.css asset hash"),
         ("website/styles.css", r"(\./styles\.css\?v=)[0-9a-zA-Z_-]+", "index.html styles.css asset hash"),
+        ("website/assets/web_lexicon.js", r"(\./assets/web_lexicon\.js\?v=)[0-9a-zA-Z_-]+", "index.html web_lexicon.js asset hash"),
         ("website/app.js", r"(\./app\.js\?v=)[0-9a-zA-Z_-]+", "index.html app.js asset hash"),
     ]:
         token = asset_version_token(rel_path, ctx["ver_code"])

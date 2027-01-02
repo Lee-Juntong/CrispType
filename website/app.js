@@ -228,101 +228,347 @@
   window.addEventListener('scroll', () => kickScrub(false), { passive: true });
   window.addEventListener('resize', () => kickScrub(false), { passive: true });
 
-  // 2. Interactive Hero Workbench (Live Typeable QWERTY + Clickable Candidates + Modes)
+  // 2. Interactive Hero Workbench (Real On-Device Viterbi DP Mixed CN/EN Lattice + Live Keyboard)
   const formatToday = () => {
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   };
 
-  // Compact on-device demo lexicon for honest live clicking on any QWERTY keycap
-  const MINI_LEXICON = [
-    ['wojuede', '我觉得'],
-    ['jiashang', '加上'],
-    ['haoyong', '好用'],
-    ['crisptype', 'CrispType'],
-    ['qingyan', '轻言'],
-    ['shurufa', '输入法'],
-    ['shuangpin', '双拼'],
-    ['zhongwen', '中文'],
-    ['yingwen', '英文'],
-    ['jintian', '今天'],
-    ['mingtian', '明天'],
-    ['android', 'Android'],
-    ['github', 'GitHub'],
-    ['sherpa', 'Sherpa'],
-    ['silero', 'Silero'],
-    ['yuyin', '语音'],
-    ['lixian', '离线'],
-    ['bendi', '本地'],
-    ['yinsi', '隐私'],
-    ['nihao', '你好'],
-    ['xiexie', '谢谢'],
-    ['beijing', '北京'],
-    ['shanghai', '上海'],
-    ['neon', 'Neon'],
-    ['astra', 'Astra'],
-    ['mmap', 'mmap'],
-    ['wo', '我'],
-    ['ni', '你'],
-    ['ta', '他'],
-    ['hao', '好'],
-    ['de', '的'],
-    ['shi', '是'],
-    ['bu', '不'],
-    ['hen', '很'],
-    ['kuai', '快'],
-    ['ai', 'AI'],
-    ['rq', formatToday()],
-    ['nl', '农历腊月'],
-    ['ts', String(Math.floor(Date.now() / 1000))],
-  ];
+  // Load compiled on-device lexicon bundle (`website/assets/web_lexicon.js`)
+  const WEB_LEX = window.__CRISPTYPE_LEXICON__ || { syls: [], zh: {}, en: {} };
+  const ZH_MAP = WEB_LEX.zh || {};
+  const EN_MAP = WEB_LEX.en || {};
+  const SYL_SET = new Set(WEB_LEX.syls || []);
 
+  // Precompute top single-char syllable by prefix (so mid-typing e.g. "yushuk" shows live candidates)
+  const PREFIX_SYL = new Map();
+  if (WEB_LEX.syls && WEB_LEX.syls.length) {
+    WEB_LEX.syls.forEach((syl) => {
+      const bucket = ZH_MAP[syl];
+      if (!bucket || !bucket.length) return;
+      const topWord = bucket[0];
+      const topScore = Number(bucket[1] || 40);
+      for (let len = 1; len < syl.length; len += 1) {
+        const pref = syl.slice(0, len);
+        const cur = PREFIX_SYL.get(pref);
+        if (!cur || topScore > cur.score) {
+          PREFIX_SYL.set(pref, { syl, word: topWord, score: topScore });
+        }
+      }
+    });
+  }
+
+  // Split joined pinyin string into human-readable syllables for the trace readout (e.g. yushukeji -> "yu shu ke ji")
+  const splitSyllablesForTrace = (joined) => {
+    const n = joined.length;
+    if (!n || SYL_SET.has(joined)) return joined;
+    const dp = new Array(n + 1).fill(Infinity);
+    const prev = new Array(n + 1).fill(-1);
+    dp[0] = 0;
+    for (let i = 0; i < n; i += 1) {
+      if (dp[i] === Infinity) continue;
+      for (let len = Math.min(6, n - i); len >= 1; len -= 1) {
+        const sub = joined.slice(i, i + len);
+        if (SYL_SET.has(sub) && dp[i] + 1 < dp[i + len]) {
+          dp[i + len] = dp[i] + 1;
+          prev[i + len] = i;
+        }
+      }
+    }
+    if (dp[n] === Infinity) return joined;
+    const parts = [];
+    for (let cur = n; cur > 0; cur = prev[cur]) {
+      parts.push(joined.slice(prev[cur], cur));
+    }
+    return parts.reverse().join(' ');
+  };
+
+  // Safe recursive-descent arithmetic evaluator for "=128*3.5" inline math mode
+  const evalInlineMath = (expr) => {
+    const s = expr.replace(/\s+/g, '');
+    if (!s || !/^[0-9+\-*/().]+$/.test(s)) return null;
+    let pos = 0;
+    const parseExpr = () => {
+      let val = parseTerm();
+      while (pos < s.length && (s[pos] === '+' || s[pos] === '-')) {
+        const op = s[pos++];
+        const rhs = parseTerm();
+        val = op === '+' ? val + rhs : val - rhs;
+      }
+      return val;
+    };
+    const parseTerm = () => {
+      let val = parseFactor();
+      while (pos < s.length && (s[pos] === '*' || s[pos] === '/')) {
+        const op = s[pos++];
+        const rhs = parseFactor();
+        if (op === '/' && rhs === 0) return NaN;
+        val = op === '*' ? val * rhs : val / rhs;
+      }
+      return val;
+    };
+    const parseFactor = () => {
+      if (s[pos] === '+') { pos++; return parseFactor(); }
+      if (s[pos] === '-') { pos++; return -parseFactor(); }
+      if (s[pos] === '(') {
+        pos++;
+        const val = parseExpr();
+        if (s[pos] === ')') pos++;
+        return val;
+      }
+      const start = pos;
+      while (pos < s.length && ((s[pos] >= '0' && s[pos] <= '9') || s[pos] === '.')) pos++;
+      if (start === pos) return NaN;
+      return Number(s.slice(start, pos));
+    };
+    const res = parseExpr();
+    if (pos !== s.length || !Number.isFinite(res)) return null;
+    const rounded = Math.abs(res - Math.round(res)) < 1e-10 ? String(Math.round(res)) : String(Number(res.toFixed(6)));
+    return rounded;
+  };
+
+  // Real Viterbi DP Bilingual Mixed-Lattice Decoder (runs 100% locally in < 0.5 ms)
   const decodeLiveBuffer = (raw) => {
-    const clean = raw.toLowerCase().trim();
-    if (!clean) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) {
       return {
-        output: 'Start clicking keys…',
-        candidates: ['我觉得Neon加上Astra好用', '轻言输入法', 'CrispType'],
+        output: 'Click keys or type Pinyin / English…',
+        candidates: ['宇树科技', '我觉得Neon加上Astra好用', '轻言输入法'],
         traceHead: 'Live lattice buffer',
-        trace: [['buffer', 'empty']],
+        trace: [['buffer', 'ready']],
       };
     }
 
-    const pairs = [];
-    let i = 0;
-    while (i < clean.length) {
-      let matched = false;
-      for (const [k, v] of MINI_LEXICON) {
-        if (clean.startsWith(k, i)) {
-          pairs.push([k, v]);
-          i += k.length;
-          matched = true;
-          break;
+    // 1. Inline math ("=128*3.5")
+    if (trimmed.startsWith('=')) {
+      const expr = trimmed.slice(1);
+      const val = evalInlineMath(expr);
+      if (val !== null) {
+        return {
+          output: `${val}   |   ${expr}=${val}`,
+          candidates: [val, `${expr}=${val}`, trimmed],
+          traceHead: 'Exact inline math evaluation',
+          trace: [['expr', expr], ['result', val]],
+        };
+      }
+      return {
+        output: trimmed,
+        candidates: [trimmed],
+        traceHead: 'Inline math parser',
+        trace: [['expr', expr || '…']],
+      };
+    }
+
+    const clean = trimmed.toLowerCase().replace(/[^a-z0-9\s']/g, '');
+    if (!clean) {
+      return {
+        output: trimmed,
+        candidates: [trimmed],
+        traceHead: 'Raw text',
+        trace: [['raw', trimmed]],
+      };
+    }
+
+    // 2. Dynamic date / lunar / timestamp macros
+    if (clean === 'rq') {
+      const today = formatToday();
+      return {
+        output: today,
+        candidates: [today, today.replace(/-/g, '/'), '日期'],
+        traceHead: 'Local clock macro',
+        trace: [['rq', today]],
+      };
+    }
+    if (clean === 'nl') {
+      return {
+        output: '农历腊月',
+        candidates: ['农历腊月', '那里', '能力'],
+        traceHead: 'Local lunar macro',
+        trace: [['nl', '农历腊月']],
+      };
+    }
+    if (clean === 'ts') {
+      const ep = String(Math.floor(Date.now() / 1000));
+      return {
+        output: ep,
+        candidates: [ep, '同时', '提示'],
+        traceHead: 'Local Unix epoch macro',
+        trace: [['ts', ep]],
+      };
+    }
+
+    // Split by explicit spaces/apostrophes and decode each contiguous alphanumeric segment via Viterbi DP
+    const chunks = clean.split(/[\s']+/).filter(Boolean);
+    const allSegments = [];
+    const altPaths = [];
+
+    const decodeChunk = (s) => {
+      const n = s.length;
+      const bestScore = new Array(n + 1).fill(-1e9);
+      const back = new Array(n + 1).fill(null);
+      bestScore[0] = 0;
+
+      const RARE_SYLS = new Set(['n', 'm', 'ng', 'hm', 'hng', 'lo', 'yo', 'ei', 'ou', 'ao', 'ai', 'er', 'a', 'e', 'o']);
+      const STEP_PENALTY = 115;
+
+      for (let i = 0; i < n; i += 1) {
+        if (bestScore[i] <= -1e8) continue;
+        const maxLen = Math.min(24, n - i);
+
+        // (a) Chinese lexicon match (multi-char phrases + all 422 single-char syllables)
+        for (let len = 1; len <= maxLen; len += 1) {
+          const sub = s.slice(i, i + len);
+          const bucket = ZH_MAP[sub];
+          if (bucket && bucket.length >= 2) {
+            const word = bucket[0];
+            const freq = Number(bucket[1]);
+            const isMulti = word.length > 1;
+            const rarePen = !isMulti && RARE_SYLS.has(sub) ? 85 : 0;
+            const edgeScore =
+              -STEP_PENALTY + freq + len * 28 + (isMulti ? word.length * 36 : 0) - rarePen;
+            const candScore = bestScore[i] + edgeScore;
+            if (candScore > bestScore[i + len]) {
+              bestScore[i + len] = candScore;
+              back[i + len] = {
+                from: i,
+                raw: sub,
+                label: isMulti ? splitSyllablesForTrace(sub) : sub,
+                word,
+                kind: 'zh',
+                bucket,
+              };
+            }
+          }
+
+          // (b) Known English / 2026 tech-AI word match (len >= 2)
+          if (len >= 2 && EN_MAP[sub]) {
+            const enWord = EN_MAP[sub];
+            // Reward known English/tech words enough to beat disconnected single chars,
+            // while letting multi-char Chinese compounds (e.g. yushukeji) win cleanly.
+            const enBonus = enWord !== sub ? 148 : 112;
+            const edgeScore = -STEP_PENALTY + enBonus + len * 28;
+            const candScore = bestScore[i] + edgeScore;
+            if (candScore > bestScore[i + len]) {
+              bestScore[i + len] = candScore;
+              back[i + len] = {
+                from: i,
+                raw: sub,
+                label: sub,
+                word: enWord,
+                kind: 'en',
+                bucket: null,
+              };
+            }
+          }
+        }
+
+        // (c) Incomplete trailing Pinyin prefix at end of buffer (smooth mid-typing preview)
+        if (i < n && n - i <= 5) {
+          const rem = s.slice(i);
+          const prefHit = PREFIX_SYL.get(rem);
+          if (prefHit) {
+            const edgeScore = -STEP_PENALTY + prefHit.score * 0.55 + rem.length * 20;
+            const candScore = bestScore[i] + edgeScore;
+            if (candScore > bestScore[n]) {
+              bestScore[n] = candScore;
+              back[n] = {
+                from: i,
+                raw: rem,
+                label: `${rem}…`,
+                word: prefHit.word,
+                kind: 'prefix',
+                bucket: ZH_MAP[prefHit.syl] || null,
+              };
+            }
+          }
+        }
+
+        // (d) Raw character fallback (only when no valid syllable or word covers s[i])
+        const fbScore = bestScore[i] - STEP_PENALTY - 45;
+        if (fbScore > bestScore[i + 1]) {
+          bestScore[i + 1] = fbScore;
+          back[i + 1] = {
+            from: i,
+            raw: s[i],
+            label: s[i],
+            word: s[i],
+            kind: 'raw',
+            bucket: null,
+          };
         }
       }
-      if (!matched) {
-        const ch = clean[i];
-        if (pairs.length && pairs[pairs.length - 1][0] === pairs[pairs.length - 1][1]) {
-          pairs[pairs.length - 1][0] += ch;
-          pairs[pairs.length - 1][1] += ch;
+
+      const segs = [];
+      for (let cur = n; cur > 0 && back[cur]; cur = back[cur].from) {
+        segs.push(back[cur]);
+      }
+      segs.reverse();
+
+      // Merge adjacent raw chars for clean display
+      const merged = [];
+      segs.forEach((seg) => {
+        const last = merged[merged.length - 1];
+        if (seg.kind === 'raw' && last && last.kind === 'raw') {
+          last.raw += seg.raw;
+          last.label += seg.label;
+          last.word += seg.word;
         } else {
-          pairs.push([ch, ch]);
+          merged.push(seg);
         }
-        i += 1;
+      });
+      return merged;
+    };
+
+    chunks.forEach((chunk) => {
+      const segs = decodeChunk(chunk);
+      segs.forEach((seg) => allSegments.push(seg));
+    });
+
+    const topSentence = allSegments.map((s) => s.word).join('');
+
+    // Build homophone / alternate candidate variants from segment buckets
+    for (let idx = 0; idx < allSegments.length; idx += 1) {
+      const seg = allSegments[idx];
+      if (seg.bucket && seg.bucket.length >= 4) {
+        for (let b = 2; b < Math.min(seg.bucket.length, 6); b += 2) {
+          const altWord = seg.bucket[b];
+          const variant = allSegments
+            .map((s, j) => (j === idx ? altWord : s.word))
+            .join('');
+          if (variant !== topSentence) altPaths.push(variant);
+        }
       }
     }
 
-    const joined = pairs.map(([, v]) => v).join('');
-    const second = pairs.length > 1 ? pairs.slice(0, -1).map(([, v]) => v).join('') : clean.toUpperCase();
-    const third = clean;
-    const candidates = [...new Set([joined, second, third])].slice(0, 3);
+    // Also include first prefix phrase candidate (like real Android IME slot #2/#3)
+    const prefixCands = [];
+    if (allSegments.length > 1) {
+      prefixCands.push(allSegments[0].word);
+      if (allSegments.length > 2) {
+        prefixCands.push(allSegments.slice(0, 2).map((s) => s.word).join(''));
+      }
+    } else if (chunks.length === 1 && chunks[0].length >= 4) {
+      // Check if a meaningful prefix word exists (e.g. "yushukeji" -> "宇树")
+      const full = chunks[0];
+      for (let len = full.length - 2; len >= 2; len -= 1) {
+        const sub = full.slice(0, len);
+        const b = ZH_MAP[sub];
+        if (b && b[0] && b[0].length >= 2 && b[0] !== topSentence) {
+          prefixCands.push(b[0]);
+          break;
+        }
+      }
+    }
+
+    const candidates = [...new Set([topSentence, ...altPaths, ...prefixCands, trimmed])].slice(0, 4);
+    const trace = allSegments.slice(0, 6).map((s) => [s.label, s.word]);
 
     return {
-      output: joined,
+      output: topSentence,
       candidates,
       traceHead: 'Live lattice segmentation',
-      trace: pairs.slice(0, 6),
+      trace,
     };
   };
 
@@ -333,18 +579,18 @@
       listening: false,
       inLabel: 'Raw keystroke buffer',
       input: 'wojuedeneonjiashangastrahaoyong',
-      inMeta: 'Click any keycap to type live · 56-char CN + EN buffer',
+      inMeta: 'Click keycaps or type directly (Pinyin, English, =math, rq/nl/ts)',
       outLabel: 'Committed output',
       output: '我觉得Neon加上Astra好用',
       outMeta: 'Off-heap mmap lookup (1,840,046 ZH + 57,382 EN)',
       candidates: ['我觉得Neon加上Astra好用', '我觉得Neon', 'Astra'],
       traceHead: 'Lattice segmentation',
       trace: [
-        ['wo juede', '我觉得'],
+        ['wo jue de', '我觉得'],
         ['neon', 'Neon'],
-        ['jiashang', '加上'],
+        ['jia shang', '加上'],
         ['astra', 'Astra'],
-        ['haoyong', '好用'],
+        ['hao yong', '好用'],
       ],
       activeKeys: ['w', 'o', 'j', 'u', 'e', 'd', 'n', 'i', 'a', 's', 'h', 'g', 't', 'r', 'y'],
       sequence: ['w', 'o', 'j', 'u', 'e', 'd', 'e', 'n', 'e', 'o', 'n', 'a', 's', 't', 'r', 'a'],
@@ -375,7 +621,7 @@
       listening: false,
       inLabel: 'Expression in candidate bar',
       input: '=128*3.5',
-      inMeta: 'Safe recursive-descent evaluator',
+      inMeta: 'Safe recursive-descent evaluator · try typing =256/8',
       outLabel: 'Exact candidate result',
       output: '448   |   128*3.5=448',
       outMeta: 'No trailing floating-point noise',
@@ -429,6 +675,12 @@
   const elLattice = document.getElementById('keycap-lattice');
   const keycaps = [...document.querySelectorAll('.keycap[data-key]')];
   const keycapByKey = new Map(keycaps.map((kc) => [kc.dataset.key, kc]));
+
+  const setInputDisplay = (val) => {
+    if (!elIn) return;
+    if ('value' in elIn) elIn.value = val;
+    else elIn.textContent = val;
+  };
 
   const GLYPHS = 'abcdefghijklmnopqrstuvwxyz0123456789';
   let decodeRaf = 0;
@@ -551,7 +803,7 @@
   const animateDecode = (inText, outText) => {
     if (!elIn || !elOut) return;
     if (reducedMotionQuery.matches) {
-      elIn.textContent = inText;
+      setInputDisplay(inText);
       elOut.textContent = outText;
       return;
     }
@@ -564,7 +816,7 @@
     const tick = (now) => {
       const progress = Math.min(1, (now - start) / duration);
       if (progress >= 1) {
-        elIn.textContent = inText;
+        setInputDisplay(inText);
         elOut.textContent = outText;
         decodeRaf = 0;
         return;
@@ -573,9 +825,11 @@
       const inRevealed = Math.floor(progress * inChars.length);
       const outRevealed = Math.floor(progress * outChars.length);
 
-      elIn.textContent = inChars
-        .map((ch, i) => (i <= inRevealed || ch === ' ' ? ch : GLYPHS[(i + Math.floor(now / 30)) % GLYPHS.length]))
-        .join('');
+      setInputDisplay(
+        inChars
+          .map((ch, i) => (i <= inRevealed || ch === ' ' ? ch : GLYPHS[(i + Math.floor(now / 30)) % GLYPHS.length]))
+          .join('')
+      );
 
       elOut.textContent = outChars
         .map((ch, i) => (i <= outRevealed || ch === ' ' || ch === '|' ? ch : '·'))
@@ -616,16 +870,17 @@
     startAmbientSequence();
   };
 
-  const applyLiveTyping = () => {
+  const applyLiveTyping = (syncInputField = true) => {
     const decoded = decodeLiveBuffer(liveBuffer);
-    if (elIn) elIn.textContent = liveBuffer || ' ';
+    if (syncInputField) setInputDisplay(liveBuffer);
     if (elOut) elOut.textContent = decoded.output;
     if (elInLabel) elInLabel.textContent = 'Live interactive keystroke buffer';
     if (elWave) elWave.classList.remove('is-listening');
-    if (elWaveLabel) elWaveLabel.textContent = 'Live · 0 B sent';
+    if (elWaveLabel) elWaveLabel.textContent = 'DP lattice · 0 B sent';
     if (elStatus) elStatus.textContent = 'Local sandbox: 0 B sent';
+    if (elOutMeta) elOutMeta.textContent = 'Web DP subset (20K core + 2026 hotwords) · Full 1.90M mmap lexicon in Android APK';
 
-    const used = new Set(liveBuffer.split(''));
+    const used = new Set(liveBuffer.toLowerCase().split(''));
     keycaps.forEach((kc) => {
       kc.classList.toggle('is-active', used.has(kc.dataset.key));
     });
@@ -633,6 +888,38 @@
     renderCandidates(decoded.candidates);
     renderTrace(decoded.traceHead, decoded.trace);
   };
+
+  if (elIn && 'value' in elIn) {
+    elIn.addEventListener('focus', () => {
+      seqPaused = true;
+      stopAmbientSequence();
+    });
+    elIn.addEventListener('blur', () => {
+      seqPaused = false;
+      if (!customTyping) startAmbientSequence();
+    });
+    elIn.addEventListener('input', () => {
+      cancelInFlightDemo();
+      stopAmbientSequence();
+      customTyping = true;
+      liveBuffer = elIn.value.slice(0, 56);
+      if (elIn.value !== liveBuffer) elIn.value = liveBuffer;
+      applyLiveTyping(false);
+      const lastChar = liveBuffer.slice(-1).toLowerCase();
+      const kc = keycapByKey.get(lastChar);
+      if (kc) {
+        kc.classList.add('is-pulse');
+        window.setTimeout(() => kc.classList.remove('is-pulse'), 130);
+      }
+    });
+    elIn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const firstCand = elCandidates && elCandidates.querySelector('.candidate-btn span:last-child');
+        if (firstCand) flashCommitted(firstCand.textContent);
+      }
+    });
+  }
 
   if (elLattice) {
     elLattice.addEventListener('pointerenter', () => {
@@ -687,7 +974,7 @@
       if (key === 'backspace') {
         if (!customTyping) {
           customTyping = true;
-          liveBuffer = (DEMOS[currentMode] && currentMode === 'mixed' ? DEMOS.mixed.input : 'nihao').slice(0, -1);
+          liveBuffer = (DEMOS[currentMode] && currentMode === 'mixed' ? DEMOS.mixed.input : 'yushukeji').slice(0, -1);
         } else {
           liveBuffer = liveBuffer.slice(0, -1);
         }
@@ -700,7 +987,7 @@
         customTyping = true;
         liveBuffer = '';
       }
-      if (liveBuffer.length < 40) {
+      if (liveBuffer.length < 56) {
         liveBuffer += key;
       }
       applyLiveTyping();
