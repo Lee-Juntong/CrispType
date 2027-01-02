@@ -76,6 +76,51 @@ def parse_lexicon_counts() -> tuple[int, int, int]:
     return 1840035, 57382, 420000
 
 
+def read_existing_index_release_meta() -> tuple[str | None, str | None, str | None]:
+    index_path = REPO_ROOT / "website/index.html"
+    if not index_path.exists():
+        return None, None, None
+    txt = index_path.read_text(encoding="utf-8")
+    m_ver = re.search(r'"softwareVersion":\s*"([^"]+)"', txt)
+    m_size = re.search(r'"fileSize":\s*"([^"]+)"', txt)
+    m_date = re.search(r'"datePublished":\s*"([^"]+)"', txt)
+    return (
+        m_ver.group(1) if m_ver else None,
+        m_size.group(1) if m_size else None,
+        m_date.group(1) if m_date else None,
+    )
+
+
+def asset_version_token(rel_path: str, ver_code: str) -> str:
+    asset_path = REPO_ROOT / rel_path
+    if not asset_path.is_file():
+        raise RuntimeError(f"[ci_sync_docs_and_website] Missing website asset for hashing: {rel_path}")
+    sha256_8 = hashlib.sha256(asset_path.read_bytes()).hexdigest()[:8]
+    return f"{ver_code}-{sha256_8}"
+
+
+def validate_website_css_imports(ver_code: str) -> None:
+    website_dir = REPO_ROOT / "website"
+    if not website_dir.exists():
+        return
+    import_re = re.compile(
+        r'@import\s+(?:url\(\s*([\'"]?)([^)\'"]+)\1\s*\)|([\'"])([^\'"]+)\3)',
+        re.IGNORECASE,
+    )
+    versioned_local_re = re.compile(rf"\?v={re.escape(ver_code)}-[0-9a-f]{{8}}\b")
+    for css_path in sorted(website_dir.glob("*.css")):
+        raw = css_path.read_text(encoding="utf-8")
+        stripped = re.sub(r"/\*[\s\S]*?\*/", "", raw)
+        for match in import_re.finditer(stripped):
+            target = (match.group(2) or match.group(4) or "").strip()
+            if not target or target.startswith(("http://", "https://", "//")):
+                continue
+            if not versioned_local_re.search(target):
+                raise RuntimeError(
+                    f"[ci_sync_docs_and_website] Unversioned local @import in {css_path.name}: {target}"
+                )
+
+
 def resolve_release_context() -> dict[str, str]:
     g_ver, g_code = parse_gradle_version()
     ver = os.environ.get("VERSION_NAME", "").strip() or g_ver
@@ -88,10 +133,15 @@ def resolve_release_context() -> dict[str, str]:
     apk_path_str = os.environ.get("FINAL_APK", "").strip()
     apk_path = pathlib.Path(apk_path_str) if apk_path_str else (REPO_ROOT / apk_name)
 
+    existing_ver, existing_size, existing_date = read_existing_index_release_meta()
+    same_existing_ver = existing_ver == ver
+
     apk_size_mb = os.environ.get("APK_SIZE_MB", "").strip()
     if not apk_size_mb:
         if apk_path.exists():
             apk_size_mb = f"{apk_path.stat().st_size / (1024 * 1024):.1f} MB"
+        elif same_existing_ver and existing_size:
+            apk_size_mb = existing_size
         else:
             apk_size_mb = "38.5 MB"
 
@@ -100,7 +150,12 @@ def resolve_release_context() -> dict[str, str]:
         apk_sha = hashlib.sha256(apk_path.read_bytes()).hexdigest()
 
     cert_sha = os.environ.get("CERT_SHA256", "").strip() or DEFAULT_CERT_SHA256
-    rel_date = os.environ.get("RELEASE_DATE", "").strip() or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    rel_date = os.environ.get("RELEASE_DATE", "").strip()
+    if not rel_date:
+        if not apk_path.exists() and same_existing_ver and existing_date:
+            rel_date = existing_date
+        else:
+            rel_date = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
 
     cn_cnt, en_cnt, bg_cnt = parse_lexicon_counts()
     tot_cnt = cn_cnt + en_cnt
@@ -314,8 +369,16 @@ def sync_website_index(ctx: dict[str, str]) -> bool:
         "index.html primary download label",
     )
 
-    s = re.sub(r'(\./styles\.css\?v=)\d+', rf"\g<1>{ctx['ver_code']}", s)
-    s = re.sub(r'(\./app\.js\?v=)\d+', rf"\g<1>{ctx['ver_code']}", s)
+    validate_website_css_imports(ctx["ver_code"])
+
+    for rel_path, pattern, label in [
+        ("website/tokens.css", r"(\./tokens\.css\?v=)[0-9a-zA-Z_-]+", "index.html tokens.css asset hash"),
+        ("website/base.css", r"(\./base\.css\?v=)[0-9a-zA-Z_-]+", "index.html base.css asset hash"),
+        ("website/styles.css", r"(\./styles\.css\?v=)[0-9a-zA-Z_-]+", "index.html styles.css asset hash"),
+        ("website/app.js", r"(\./app\.js\?v=)[0-9a-zA-Z_-]+", "index.html app.js asset hash"),
+    ]:
+        token = asset_version_token(rel_path, ctx["ver_code"])
+        s = must_sub(pattern, rf"\g<1>{token}", s, label)
 
     if s != orig:
         p.write_text(s, encoding="utf-8")
@@ -441,8 +504,8 @@ def main() -> int:
     changed = []
     for name, fn in [
         ("README.md", sync_readme),
-        ("website/index.html", sync_website_index),
         ("website/app.js", sync_website_app_js),
+        ("website/index.html", sync_website_index),
         ("website/llms.txt", sync_llms_txt),
         ("website/llms-full.txt", sync_llms_full_txt),
         ("website/sitemap.xml", sync_sitemap),

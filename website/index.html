@@ -9,7 +9,7 @@
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
   <link rel="canonical" href="https://crisptype.exusiai.uk/">
   <link rel="alternate" type="text/plain" href="https://crisptype.exusiai.uk/llms.txt" title="LLM Summary">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#080b12">
   <meta property="og:site_name" content="CrispType (轻言)">
   <meta property="og:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android 8.0–16">
   <meta property="og:description" content="Universal Android 8.0–16 keyboard with zero developer servers, zero telemetry, 1.90M bilingual mmap lexicon, on-device surrounding context prediction, 7 offline speech models (79 MB to 2.24 GB), and native Inline Autofill. MITNC-1.1 open source.">
@@ -24,8 +24,10 @@
   <link rel="icon" type="image/png" href="./assets/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=261">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./tokens.css?v=261-ee430bf1">
+  <link rel="stylesheet" href="./base.css?v=261-532d4bc1">
+  <link rel="stylesheet" href="./styles.css?v=261-6f6c52ca">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -129,7 +131,7 @@
   <header class="topbar">
     <div class="container topbar__inner">
       <a class="brand" href="#top">
-        <img src="./assets/logo.png" width="26" height="26" alt="CrispType icon">
+        <img src="./assets/logo.png" width="28" height="28" alt="CrispType icon">
         <span>CrispType<span class="brand__zh">轻言</span></span>
       </a>
       <nav class="nav-links" aria-label="Primary">
@@ -145,6 +147,7 @@
         <span>GitHub</span>
       </a>
     </div>
+    <div class="scroll-progress" aria-hidden="true"></div>
   </header>
 
   <main id="main">
@@ -191,15 +194,84 @@
               <span id="demo-status">Local sandbox: 0 B sent</span>
             </span>
           </div>
+
           <div class="demo-panes">
             <div class="demo-pane">
-              <span class="demo-pane__label" id="demo-in-label">Raw keystroke buffer</span>
+              <div class="demo-pane__header">
+                <span class="demo-pane__label" id="demo-in-label">Raw keystroke buffer</span>
+                <span class="voice-wave" id="demo-wave" aria-hidden="true">
+                  <span class="voice-wave__dot"></span>
+                  <svg class="voice-wave__svg" viewBox="0 0 24 16" fill="currentColor">
+                    <rect class="voice-wave__bar" x="1" y="5" width="3" height="6" rx="1.5"/>
+                    <rect class="voice-wave__bar" x="6" y="3" width="3" height="10" rx="1.5"/>
+                    <rect class="voice-wave__bar" x="11" y="1" width="3" height="14" rx="1.5"/>
+                    <rect class="voice-wave__bar" x="16" y="3" width="3" height="10" rx="1.5"/>
+                    <rect class="voice-wave__bar" x="21" y="5" width="3" height="6" rx="1.5"/>
+                  </svg>
+                  <span id="demo-wave-label">mmap · O(log B)</span>
+                </span>
+              </div>
               <div class="demo-pane__input" id="demo-in">wojuedeneonjiashangastrahaoyong</div>
+
+              <div class="keycap-lattice" id="keycap-lattice" aria-label="Interactive tactile keycap lattice">
+                <div class="keycap-row">
+                  <button class="keycap" type="button" data-key="q" data-row="0" data-col="0">Q</button>
+                  <button class="keycap is-active" type="button" data-key="w" data-row="0" data-col="1">W</button>
+                  <button class="keycap is-active" type="button" data-key="e" data-row="0" data-col="2">E</button>
+                  <button class="keycap is-active" type="button" data-key="r" data-row="0" data-col="3">R</button>
+                  <button class="keycap is-active" type="button" data-key="t" data-row="0" data-col="4">T</button>
+                  <button class="keycap is-active" type="button" data-key="y" data-row="0" data-col="5">Y</button>
+                  <button class="keycap is-active" type="button" data-key="u" data-row="0" data-col="6">U</button>
+                  <button class="keycap is-active" type="button" data-key="i" data-row="0" data-col="7">I</button>
+                  <button class="keycap is-active" type="button" data-key="o" data-row="0" data-col="8">O</button>
+                  <button class="keycap" type="button" data-key="p" data-row="0" data-col="9">P</button>
+                </div>
+                <div class="keycap-row keycap-row--mid">
+                  <button class="keycap is-active" type="button" data-key="a" data-row="1" data-col="0.5">A</button>
+                  <button class="keycap is-active" type="button" data-key="s" data-row="1" data-col="1.5">S</button>
+                  <button class="keycap is-active" type="button" data-key="d" data-row="1" data-col="2.5">D</button>
+                  <button class="keycap" type="button" data-key="f" data-row="1" data-col="3.5">F</button>
+                  <button class="keycap is-active" type="button" data-key="g" data-row="1" data-col="4.5">G</button>
+                  <button class="keycap is-active" type="button" data-key="h" data-row="1" data-col="5.5">H</button>
+                  <button class="keycap is-active" type="button" data-key="j" data-row="1" data-col="6.5">J</button>
+                  <button class="keycap" type="button" data-key="k" data-row="1" data-col="7.5">K</button>
+                  <button class="keycap" type="button" data-key="l" data-row="1" data-col="8.5">L</button>
+                </div>
+                <div class="keycap-row keycap-row--bot">
+                  <button class="keycap" type="button" data-key="z" data-row="2" data-col="1.5">Z</button>
+                  <button class="keycap" type="button" data-key="x" data-row="2" data-col="2.5">X</button>
+                  <button class="keycap" type="button" data-key="c" data-row="2" data-col="3.5">C</button>
+                  <button class="keycap" type="button" data-key="v" data-row="2" data-col="4.5">V</button>
+                  <button class="keycap" type="button" data-key="b" data-row="2" data-col="5.5">B</button>
+                  <button class="keycap is-active" type="button" data-key="n" data-row="2" data-col="6.5">N</button>
+                  <button class="keycap" type="button" data-key="m" data-row="2" data-col="7.5">M</button>
+                  <button class="keycap keycap--space" type="button" data-key="space" data-row="2" data-col="8.8">Space · 轻言</button>
+                </div>
+              </div>
+
               <div class="demo-pane__meta" id="demo-in-meta">56-char single-buffer CN + EN without mode switch</div>
             </div>
+
             <div class="demo-pane">
-              <span class="demo-pane__label" id="demo-out-label">Committed output</span>
+              <div class="demo-pane__header">
+                <span class="demo-pane__label" id="demo-out-label">Committed output</span>
+              </div>
               <div class="demo-pane__output" id="demo-out">我觉得Neon加上Astra好用</div>
+              <div class="candidate-bar" id="demo-candidates" aria-label="Candidate preview">
+                <span class="candidate-chip candidate-chip--primary"><span class="candidate-chip__idx">1</span><span>我觉得Neon加上Astra好用</span></span>
+                <span class="candidate-chip"><span class="candidate-chip__idx">2</span><span>我觉得Neon</span></span>
+                <span class="candidate-chip"><span class="candidate-chip__idx">3</span><span>Astra</span></span>
+              </div>
+              <div class="demo-trace" aria-label="On-device token segmentation trace">
+                <span class="demo-trace__head" id="demo-trace-head">Lattice segmentation</span>
+                <div class="demo-trace__items" id="demo-trace">
+                  <span class="trace-chip"><span>wo juede</span><span class="trace-chip__arrow">→</span><span class="trace-chip__val">我觉得</span></span>
+                  <span class="trace-chip"><span>neon</span><span class="trace-chip__arrow">→</span><span class="trace-chip__val">Neon</span></span>
+                  <span class="trace-chip"><span>jiashang</span><span class="trace-chip__arrow">→</span><span class="trace-chip__val">加上</span></span>
+                  <span class="trace-chip"><span>astra</span><span class="trace-chip__arrow">→</span><span class="trace-chip__val">Astra</span></span>
+                  <span class="trace-chip"><span>haoyong</span><span class="trace-chip__arrow">→</span><span class="trace-chip__val">好用</span></span>
+                </div>
+              </div>
               <div class="demo-pane__meta" id="demo-out-meta">Off-heap mmap lookup (1,840,035 ZH + 57,382 EN)</div>
             </div>
           </div>
@@ -209,14 +281,59 @@
 
     <section class="section--stage" id="boundary" aria-labelledby="boundary-title">
       <div class="container">
-        <div class="section-header">
+        <div class="section-header" data-reveal>
           <span class="kicker">Data boundary</span>
           <h2 id="boundary-title">Every byte stays visible</h2>
           <p class="section-header__copy">Zero developer servers, zero analytics SDKs, and an in-app Data-Destination Ledger.</p>
         </div>
 
+        <div class="boundary-circuit" data-reveal aria-label="Local sandbox versus opt-in network path">
+          <div class="circuit-node circuit-node--local">
+            <svg class="circuit-node__svg" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+              <circle cx="28" cy="28" r="22" stroke="rgba(52, 211, 153, 0.22)" stroke-width="2"/>
+              <circle class="circuit-ring-flow" cx="28" cy="28" r="22" stroke="#34d399" stroke-width="2.5" stroke-linecap="round"/>
+              <g class="circuit-orbit">
+                <circle cx="28" cy="6" r="3" fill="#34d399"/>
+              </g>
+              <circle cx="28" cy="28" r="10" fill="rgba(56, 189, 248, 0.14)" stroke="#38bdf8" stroke-width="1.5"/>
+              <circle cx="28" cy="28" r="3.5" fill="#34d399"/>
+            </svg>
+            <div class="circuit-node__body">
+              <span class="circuit-node__title">Android sandbox loop</span>
+              <span class="circuit-node__sub">Typing · Context · <span class="nowrap">Silero-VAD</span> · <span class="nowrap">Sherpa-ONNX</span></span>
+            </div>
+          </div>
+
+          <div class="circuit-bridge" aria-hidden="true">
+            <svg class="circuit-bridge__svg circuit-bridge__svg--h" viewBox="0 0 180 28" fill="none">
+              <line x1="6" y1="14" x2="72" y2="14" stroke="rgba(148, 163, 184, 0.35)" stroke-width="2" stroke-dasharray="4 4"/>
+              <rect x="74" y="4" width="32" height="20" rx="6" fill="#0e131f" stroke="rgba(148, 163, 184, 0.45)" stroke-width="1.5"/>
+              <path d="M85 14h10" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round"/>
+              <line x1="108" y1="14" x2="174" y2="14" stroke="rgba(148, 163, 184, 0.25)" stroke-width="2" stroke-dasharray="4 4"/>
+            </svg>
+            <svg class="circuit-bridge__svg--v" viewBox="0 0 28 24" fill="none">
+              <line x1="14" y1="2" x2="14" y2="22" stroke="rgba(148, 163, 184, 0.38)" stroke-width="2" stroke-dasharray="4 4"/>
+            </svg>
+            <span class="circuit-bridge__label">0 B default gate</span>
+            <svg class="circuit-bridge__svg--v" viewBox="0 0 28 24" fill="none">
+              <line x1="14" y1="2" x2="14" y2="22" stroke="rgba(148, 163, 184, 0.26)" stroke-width="2" stroke-dasharray="4 4"/>
+            </svg>
+          </div>
+
+          <div class="circuit-node">
+            <svg class="circuit-node__svg" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+              <circle cx="28" cy="28" r="22" stroke="rgba(148, 163, 184, 0.24)" stroke-width="2" stroke-dasharray="5 5"/>
+              <path d="M22 28h12M28 22v12" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round"/>
+            </svg>
+            <div class="circuit-node__body">
+              <span class="circuit-node__title">User-triggered endpoints</span>
+              <span class="circuit-node__sub"><span class="nowrap">Model packs</span> · Hotwords · <span class="nowrap">BYO API</span></span>
+            </div>
+          </div>
+        </div>
+
         <div class="boundary-grid">
-          <div class="boundary-card boundary-card--local">
+          <div class="boundary-card boundary-card--local" data-reveal>
             <div class="boundary-card__head">
               <span class="boundary-stat">0 B</span>
               <span class="boundary-badge">Default</span>
@@ -228,7 +345,7 @@
               <li>Sensitive clipboard passwords never touch disk; SAF .zip backups strip API keys.</li>
             </ul>
           </div>
-          <div class="boundary-card">
+          <div class="boundary-card" data-reveal>
             <div class="boundary-card__head">
               <span class="boundary-stat">Opt-in</span>
               <span class="boundary-badge boundary-badge--muted">User-triggered</span>
@@ -246,38 +363,46 @@
 
     <section class="section" id="features" aria-labelledby="features-title">
       <div class="container">
-        <div class="section-header">
+        <div class="section-header" data-reveal>
           <span class="kicker">Engine &amp; ergonomics</span>
           <h2 id="features-title">Built for fast hands and private fields</h2>
           <p class="section-header__copy">Universal Android 8.0–16 26-key ergonomics paired with zero-heap native memory lookup, surrounding editor context, and inline autofill.</p>
         </div>
 
         <div class="bento">
-          <article class="bento__card bento__card--wide">
+          <article class="bento__card bento__card--wide" data-spotlight data-reveal style="--reveal-delay: 0ms">
             <span class="bento__metric" data-lexicon-total>1,897,417</span>
-            <h3>Zero-heap block-mmap lexicon, spoken bigrams, and five Shuangpin schemas</h3>
-            <p class="bento__desc">MappedByteBuffer packs 1,840,035 Chinese entries, 57,382 English entries, and 420,000 spoken bigrams for O(log B) lookup, in-place Pinyin preedit editing, valid-Quanpin fat-finger rescue, and 56-char CN/EN mixed sentences across Full Pinyin, Xiaohe, Ziranma, Microsoft, Common, and Smart ABC.</p>
+            <h3>Zero-heap block-mmap lexicon &amp; five Shuangpin schemas</h3>
+            <p class="bento__desc">MappedByteBuffer packs 1,840,035 Chinese entries, 57,382 English entries, and 420,000 spoken bigrams for O(log B) lookup, in-place Pinyin preedit editing, fat-finger rescue, and 56-char CN/EN mixed input across Full Pinyin plus Xiaohe, Ziranma, Microsoft, Common, and Smart ABC.</p>
             <div class="bento__tag"><code>crisptype_mmap.bin</code> · 415 syllables · zero-heap CTB2 v3</div>
           </article>
 
-          <article class="bento__card bento__card--narrow">
+          <article class="bento__card bento__card--narrow" data-spotlight data-reveal style="--reveal-delay: 60ms">
             <span class="bento__metric">Context LM</span>
             <h3>Surrounding context &amp; Autofill</h3>
-            <p class="bento__desc">100% local cursor context disambiguates homophones across 6 domains while Android 11+ InlineSuggestionsRequest renders Passkeys and OTP chips with strict password incognito.</p>
+            <p class="bento__desc">100% local cursor context disambiguates homophones across 6 domains, while Android 11+ native Inline Autofill surfaces Passkeys and OTP chips under strict password incognito.</p>
+            <div class="bento__visual" aria-hidden="true">
+              <span class="micro-chip">Passkey · github.com</span>
+              <span class="micro-chip micro-chip--emerald">OTP · 482 910</span>
+            </div>
             <div class="bento__tag">Zero-cloud editor context + password incognito</div>
           </article>
 
-          <article class="bento__card bento__card--half">
+          <article class="bento__card bento__card--half" data-spotlight data-reveal style="--reveal-delay: 120ms">
             <span class="bento__metric">&lt; 0.2 ms</span>
             <h3>Pre-warmed voice, smart period strip &amp; 2026 SLMs</h3>
-            <p class="bento__desc">Models pre-warm on open, stream text on spacebar hold, strip oral fillers and awkward trailing periods in Chinese chat, and support on-device MiniCPM5 / Qwen3.5 / Gemma-4 SLM presets.</p>
+            <p class="bento__desc">Models pre-warm on open, stream text on spacebar hold, strip oral fillers and trailing chat periods on device, and pair with local MiniCPM5, Qwen3.5, or Gemma-4 SLM presets.</p>
+            <div class="bento__visual" aria-hidden="true">
+              <span class="latency-bars"><span style="height: 6px"></span><span style="height: 11px"></span><span style="height: 14px"></span><span style="height: 9px"></span></span>
+              <span>Filler strip 0.14 ms · Period guard ON</span>
+            </div>
             <div class="bento__tag">Silero-VAD + Sherpa-ONNX streaming &amp; trailing-period guard</div>
           </article>
 
-          <article class="bento__card bento__card--half">
+          <article class="bento__card bento__card--half" data-spotlight data-reveal style="--reveal-delay: 180ms">
             <span class="bento__metric">26% wider</span>
             <h3>Dual-mode gestures, 1-tap rich backspace &amp; macros</h3>
-            <p class="bento__desc">Boundary-safe slow-glide cursor and fast-swipe one-handed mode, 1-tap native Backspace for chat ImageSpan emojis and @mentions, two-thumb rollover magnifier, locked symbol panel, plus lunar and BigDecimal macros.</p>
+            <p class="bento__desc">Boundary-safe slow-glide cursor and fast-swipe one-handed mode, 1-tap native Backspace for chat ImageSpan emojis and @mentions, two-thumb rollover magnifier, and inline lunar/BigDecimal macros.</p>
             <div class="bento__tag"><code>=128*3.5</code> · <code>rq</code> · <code>nl</code> · 90%–115% height</div>
           </article>
         </div>
@@ -286,13 +411,23 @@
 
     <section class="section section--subtle" id="asr" aria-labelledby="asr-title">
       <div class="container">
-        <div class="section-header">
+        <div class="section-header" data-reveal>
           <span class="kicker">Offline speech</span>
           <h2 id="asr-title">Seven on-device speech tiers</h2>
           <p class="section-header__copy">CrispType inspects ARM CPU extensions and RAM to recommend the right offline model tier for your phone.</p>
         </div>
 
-        <div class="table-shell">
+        <div class="asr-toolbar" data-reveal>
+          <div class="tier-filter" role="group" aria-label="Filter speech models by device RAM">
+            <button class="tier-pill" type="button" data-asr-filter="all" aria-pressed="true">All 7</button>
+            <button class="tier-pill" type="button" data-asr-filter="entry" aria-pressed="false">4–6 GB Entry</button>
+            <button class="tier-pill" type="button" data-asr-filter="flagship" aria-pressed="false">8 GB Flagship</button>
+            <button class="tier-pill" type="button" data-asr-filter="ultra" aria-pressed="false">12 GB+ Ultra</button>
+          </div>
+          <span class="asr-count" id="asr-count" aria-live="polite">Showing 7 of 7 models</span>
+        </div>
+
+        <div class="table-shell" data-reveal>
           <table class="asr-table">
             <thead>
               <tr>
@@ -304,54 +439,54 @@
               </tr>
             </thead>
             <tbody>
-              <tr>
+              <tr data-asr-tier="entry">
                 <td>Paraformer Lite</td>
-                <td><span class="size-pill">79 MB</span></td>
-                <td>Chinese, English</td>
-                <td>4 GB+ entry phones</td>
-                <td>Low RAM footprint on ARMv8.0</td>
+                <td><span class="size-cell"><span class="size-pill">79 MB</span><span class="size-bar" aria-hidden="true"><span class="size-bar__fill" style="width: 8%"></span></span></span></td>
+                <td data-label="Languages">Chinese, English</td>
+                <td data-label="Hardware">4 GB+ entry phones</td>
+                <td data-label="Profile">Low RAM footprint on ARMv8.0</td>
               </tr>
-              <tr class="asr-row--rec">
+              <tr class="asr-row--rec" data-asr-tier="entry">
                 <td><span class="model-cell"><span>SenseVoice Balanced (INT8)</span><span class="rec-badge">Recommended</span></span></td>
-                <td><span class="size-pill">229 MB</span></td>
-                <td>Chinese, English, Cantonese, Japanese, Korean</td>
-                <td>6 GB+ mainstream phones</td>
-                <td>Built-in punctuation and mixed CN/EN</td>
+                <td><span class="size-cell"><span class="size-pill">229 MB</span><span class="size-bar" aria-hidden="true"><span class="size-bar__fill" style="width: 18%"></span></span></span></td>
+                <td data-label="Languages">Chinese, English, Cantonese, Japanese, Korean</td>
+                <td data-label="Hardware">6 GB+ mainstream phones</td>
+                <td data-label="Profile">Built-in punctuation and mixed CN/EN</td>
               </tr>
-              <tr>
+              <tr data-asr-tier="flagship">
                 <td>FireRedASR2-CTC Fast</td>
-                <td><span class="size-pill">740 MB</span></td>
-                <td>Chinese, English</td>
-                <td>8 GB+ sub-flagships</td>
-                <td>Parallel CTC for long sentences</td>
+                <td><span class="size-cell"><span class="size-pill">740 MB</span><span class="size-bar" aria-hidden="true"><span class="size-bar__fill" style="width: 36%"></span></span></span></td>
+                <td data-label="Languages">Chinese, English</td>
+                <td data-label="Hardware">8 GB+ sub-flagships</td>
+                <td data-label="Profile">Parallel CTC for long sentences</td>
               </tr>
-              <tr>
+              <tr data-asr-tier="flagship">
                 <td>SenseVoice Lossless (FP32)</td>
-                <td><span class="size-pill">894 MB</span></td>
-                <td>Chinese, English, Cantonese, Japanese, Korean</td>
-                <td>8 GB+ sub-flagships</td>
-                <td>Full FP32 precision in noise</td>
+                <td><span class="size-cell"><span class="size-pill">894 MB</span><span class="size-bar" aria-hidden="true"><span class="size-bar__fill" style="width: 44%"></span></span></span></td>
+                <td data-label="Languages">Chinese, English, Cantonese, Japanese, Korean</td>
+                <td data-label="Hardware">8 GB+ sub-flagships</td>
+                <td data-label="Profile">Full FP32 precision in noise</td>
               </tr>
-              <tr>
+              <tr data-asr-tier="flagship">
                 <td>Qwen3-ASR 0.6B (INT8)</td>
-                <td><span class="size-pill">937 MB</span></td>
-                <td>Multilingual and dialects</td>
-                <td>8 GB+ flagships</td>
-                <td>Custom hotword bias and dialects</td>
+                <td><span class="size-cell"><span class="size-pill">937 MB</span><span class="size-bar" aria-hidden="true"><span class="size-bar__fill" style="width: 48%"></span></span></span></td>
+                <td data-label="Languages">Multilingual and dialects</td>
+                <td data-label="Hardware">8 GB+ flagships</td>
+                <td data-label="Profile">Custom hotword bias and dialects</td>
               </tr>
-              <tr>
+              <tr data-asr-tier="ultra">
                 <td>FireRedASR2-AED 1.1B</td>
-                <td><span class="size-pill">1.46 GB</span></td>
-                <td>Chinese, English</td>
-                <td>12 GB+ flagships</td>
-                <td>AED plus CT-Transformer punctuation</td>
+                <td><span class="size-cell"><span class="size-pill">1.46 GB</span><span class="size-bar" aria-hidden="true"><span class="size-bar__fill" style="width: 68%"></span></span></span></td>
+                <td data-label="Languages">Chinese, English</td>
+                <td data-label="Hardware">12 GB+ flagships</td>
+                <td data-label="Profile">AED plus CT-Transformer punctuation</td>
               </tr>
-              <tr>
+              <tr data-asr-tier="ultra">
                 <td>Qwen3-ASR 1.7B (INT8)</td>
-                <td><span class="size-pill">2.24 GB</span></td>
-                <td>52 languages and dialects</td>
-                <td>12 GB+ top flagships</td>
-                <td>Highest on-device context accuracy</td>
+                <td><span class="size-cell"><span class="size-pill">2.24 GB</span><span class="size-bar" aria-hidden="true"><span class="size-bar__fill" style="width: 100%"></span></span></span></td>
+                <td data-label="Languages">52 languages and dialects</td>
+                <td data-label="Hardware">12 GB+ top flagships</td>
+                <td data-label="Profile">Highest on-device context accuracy</td>
               </tr>
             </tbody>
           </table>
@@ -361,14 +496,14 @@
 
     <section class="section" id="verify" aria-labelledby="verify-title">
       <div class="container">
-        <div class="section-header">
+        <div class="section-header" data-reveal>
           <span class="kicker">Verification &amp; license</span>
           <h2 id="verify-title">Checksums and open-source terms</h2>
           <p class="section-header__copy">One persistent signing key preserves offline models and learned words across every in-place upgrade.</p>
         </div>
 
         <div class="verify-grid">
-          <div class="verify-card">
+          <div class="verify-card" data-spotlight data-reveal>
             <div class="verify-card__head">
               <h3>Release integrity</h3>
               <span class="verify-ver" data-release-badge>v2.6.1</span>
@@ -400,7 +535,7 @@
             <a class="inline-link" data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">View release notes &amp; past builds →</a>
           </div>
 
-          <div class="verify-card">
+          <div class="verify-card" data-spotlight data-reveal>
             <div class="verify-card__head">
               <h3>MITNC-1.1 open source</h3>
               <span class="verify-ver">MIT + No Capture</span>
@@ -432,6 +567,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=261" defer></script>
+  <script src="./app.js?v=261-3a998cf2" defer></script>
 </body>
 </html>
