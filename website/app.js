@@ -128,7 +128,7 @@
       inMeta: '56-char single-buffer CN + EN without mode switch',
       outLabel: 'Committed output',
       output: '我觉得Neon加上Astra好用',
-      outMeta: 'Off-heap mmap lookup (1,840,035 ZH + 57,382 EN)',
+      outMeta: 'Off-heap mmap lookup (1,840,046 ZH + 57,382 EN)',
       candidates: ['我觉得Neon加上Astra好用', '我觉得Neon', 'Astra'],
       traceHead: 'Lattice segmentation',
       trace: [

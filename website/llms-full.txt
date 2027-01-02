@@ -7,7 +7,7 @@
 - **Latest Release**: `v2.6.1` (published 2027-01-02)
 - **Download URL**: https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.1/CrispType-android-arm64-v2.6.1.apk (`38.5 MB`, permanent latest alias: https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)
 - **Supported Platform**: All Android 8.0 to Android 16 phones (`arm64-v8a`, `minSdk 26`, `targetSdk 34`)
-- **APK SHA-256**: `fc9ac9f11a24335501493f3296587f3da33058985605930761114b0c79540861`
+- **APK SHA-256**: `51a0f9029570cf4ab6313c95cdb1e009c743aa53e2f8556107d7709a41abb40c`
 - **Signing Certificate SHA-256**: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae` (persistent across releases so in-place upgrades keep all downloaded models, vocabulary, hotwords, and local stats)
 - **License**: MIT + No Capture License (`MITNC-1.1`, `SPDX-License-Identifier: LicenseRef-MITNC-1.1`)
 
@@ -31,7 +31,7 @@ Mobile keyboard users typically face an undesirable choice between keyboards tie
 ## Technical Highlights & Specifications
 
 ### Bilingual Typing, Surrounding Context, Shuangpin & Zero-Copy `mmap` Lexicon
-- **Zero-Copy Binary Dictionary (`crisptype_mmap.bin`)**: `DEFLATE`-compressed APK asset extracted once per version and mapped via `MappedByteBuffer`, packing **1,840,035 Chinese entries**, **57,382 English entries**, and **420,000 sorted 64-bit FNV-1a Mandarin bigrams** (`1,897,417` total permissive entries) with `O(log B)` zero-heap binary search and `<10 ms` core lexicon self-healing.
+- **Zero-Copy Binary Dictionary (`crisptype_mmap.bin`)**: `DEFLATE`-compressed APK asset extracted once per version and mapped via `MappedByteBuffer`, packing **1,840,046 Chinese entries**, **57,382 English entries**, and **420,000 sorted 64-bit FNV-1a Mandarin bigrams** (`1,897,428` total permissive entries) with `O(log B)` zero-heap binary search and `<10 ms` core lexicon self-healing.
 - **100% On-Device Surrounding Editor Context**: Reads `beforeCursor` (120 chars) and `afterCursor` (36 chars) locally in non-sensitive fields to drive bidirectional collocation glue, package-scoped session Cache-LM, and 6-domain homophone disambiguation (AI/code, math/academia, office, finance/law, daily chat, shopping).
 - **Full Pinyin + 5 Shuangpin Schemas (415 syllables)**: Full Pinyin (default), Xiaohe (小鹤), Ziranma (自然码), Microsoft (微软), Common (通用 `; = ing`), and Smart ABC (智能 ABC).
 - **56-Character Single-Buffer CN+EN Mixed Lattice & Fat-Finger Rescue**: Continuous mixed Chinese/English input without switching keyboard modes, valid-Quanpin fat-finger frequency-ratio rescue (`keyu -> 可以`, `shutu -> 输入`, `zhudao -> 知道`), Slot #2 progressive prefix preservation, incomplete trailing syllable completion, and `<4.0 s` immediate-Backspace negative-feedback unlearning.
