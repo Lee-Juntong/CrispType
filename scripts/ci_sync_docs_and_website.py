@@ -272,7 +272,7 @@ def sync_website_index(ctx: dict[str, str]) -> bool:
         s,
     )
     s = re.sub(
-        r'(<span class="bento__figure" data-lexicon-total>)[^<]+(</span>)',
+        r'(<span class="[^"]*" data-lexicon-total>)[^<]+(</span>)',
         rf"\g<1>{ctx['tot_cnt']}\2",
         s,
     )
@@ -289,35 +289,29 @@ def sync_website_index(ctx: dict[str, str]) -> bool:
         "index.html data-download-apk hrefs",
     )
     s = must_sub(
-        r'(<a\b[^>]*\bdata-release-dl-short\b[^>]*>)Download v[^<]+(</a>)',
-        rf"\g<1>Download v{ctx['ver']}\2",
+        r'(<span\b[^>]*\bdata-release-badge\b[^>]*>)v[^<]+(</span>)',
+        rf"\g<1>v{ctx['ver']}\2",
         s,
-        "index.html topbar download label",
+        "index.html release version badges",
     )
     s = must_sub(
-        r'(<h2 id="install-title" data-install-heading>)Install v[^<]+ on Android(</h2>)',
-        rf"\g<1>Install v{ctx['ver']} on Android\2",
-        s,
-        "index.html install heading",
-    )
-    s = must_sub(
-        r'(<dd class="mono" data-release-artifact>)[^<]+(</dd>)',
+        r'(<(?:dd|span)\b[^>]*\bdata-release-artifact\b[^>]*>)[^<]+(</(?:dd|span)>)',
         rf"\g<1>{ctx['apk_name']} ({ctx['apk_size_mb']})\2",
         s,
-        "index.html artifact row",
+        "index.html artifact labels",
     )
     if ctx["apk_sha"]:
         s = must_sub(
-            r'(<dd class="mono" data-apk-sha256>)[^<]+(</dd>)',
+            r'(<(?:dd|span)\b[^>]*\bdata-apk-sha256\b[^>]*>)[^<]+(</(?:dd|span)>)',
             rf"\g<1>{ctx['apk_sha']}\2",
             s,
             "index.html apk sha256 row",
         )
     s = must_sub(
-        r'(<a\b[^>]*\bdata-release-dl-full\b[^>]*>)Download v[^<]+ APK(</a>)',
+        r'(<a\b[^>]*\bdata-release-dl-full\b[^>]*>[\s\S]*?)Download v[^<]+ APK([\s\S]*?</a>)',
         rf"\g<1>Download v{ctx['ver']} APK\2",
         s,
-        "index.html install download label",
+        "index.html primary download label",
     )
 
     s = re.sub(r'(\./styles\.css\?v=)\d+', rf"\g<1>{ctx['ver_code']}", s)
