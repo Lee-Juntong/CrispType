@@ -9,7 +9,7 @@
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
   <link rel="canonical" href="https://crisptype.exusiai.uk/">
   <link rel="alternate" type="text/plain" href="https://crisptype.exusiai.uk/llms.txt" title="LLM Summary">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:site_name" content="CrispType (轻言)">
   <meta property="og:title" content="CrispType (轻言): On-Device Bilingual and Offline Speech Keyboard for Android 8.0–16">
   <meta property="og:description" content="Universal Android 8.0–16 keyboard with zero developer servers, zero telemetry, 1.90M bilingual mmap lexicon, on-device surrounding context prediction, 7 offline speech models (79 MB to 2.24 GB), and native Inline Autofill. MITNC-1.1 open source.">
@@ -24,7 +24,7 @@
   <link rel="icon" type="image/png" href="./assets/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css?v=260">
   <script type="application/ld+json">
   {
@@ -129,84 +129,110 @@
   <header class="topbar">
     <div class="container topbar__inner">
       <a class="brand" href="#top">
-        <img src="./assets/logo.png" width="32" height="32" alt="CrispType icon">
-        <span>CrispType 轻言</span>
+        <img src="./assets/logo.png" width="26" height="26" alt="CrispType icon">
+        <span>CrispType<span class="brand__zh">轻言</span></span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#boundary">Data boundary</a>
-        <a href="#features">Features</a>
+        <a href="#features">Engine</a>
         <a href="#asr">Speech models</a>
-        <a href="#install">Install</a>
+        <a href="#verify">Verification</a>
       </nav>
-      <div class="topbar__actions">
-        <a class="key key--primary key--compact" data-download-apk data-release-dl-short href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk">Download v2.6.0</a>
-      </div>
+      <a class="nav-github" href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+        </svg>
+        <span>GitHub</span>
+      </a>
     </div>
   </header>
 
   <main id="main">
     <section class="hero" id="top" aria-labelledby="hero-title">
-      <canvas class="hero__canvas" id="cobalt-field" aria-hidden="true"></canvas>
-      <div class="container hero__grid">
-        <div class="hero__copy">
-          <h1 class="hero__title" id="hero-title">On-device bilingual keyboard.</h1>
-          <p class="lead hero__lead">Zero telemetry, 1.90M bilingual lexicon, seven offline speech models, and auditable data for all Android 8.0–16 phones.</p>
+      <div class="container">
+        <div class="hero__head">
+          <a class="release-pill" data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">
+            <span class="release-pill__tag" data-release-badge>v2.6.0</span>
+            <span>Android 8.0–16 · MITNC-1.1</span>
+            <span aria-hidden="true">→</span>
+          </a>
+          <h1 class="hero__title" id="hero-title">
+            On-device bilingual keyboard <span class="hero__title-muted">with offline speech.</span>
+          </h1>
+          <p class="hero__lead">
+            Zero telemetry, a 1.90M off-heap mmap lexicon, and seven local Sherpa-ONNX speech models — with every outbound byte visible inside the app.
+          </p>
           <div class="hero__actions">
-            <a class="key key--primary" data-download-apk href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk">Download APK</a>
-            <a class="key" href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">Inspect source</a>
+            <a class="btn btn--primary" data-download-apk data-release-dl-full href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 2.5v7.5m0 0L4.75 6.75M8 10l3.25-3.25M2.5 12.5h11"/>
+              </svg>
+              <span>Download v2.6.0 APK</span>
+            </a>
+            <a class="btn btn--ghost" href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">Inspect source</a>
           </div>
-          <div class="cmd-chip">
-            <code id="sha-cmd">sha256: a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae</code>
-            <button class="cmd-chip__btn" type="button" data-copy="a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae">Copy</button>
+          <div class="hero__meta">
+            <span class="mono" data-release-artifact>CrispType-android-arm64-v2.6.0.apk (60.6 MB)</span>
+            <span class="hero__meta-sep" aria-hidden="true">·</span>
+            <a href="#verify">Verify SHA-256</a>
           </div>
         </div>
 
-        <div class="cut graphite demo-panel" aria-label="Interactive CrispType input mapping">
-          <div class="demo-panel__bar">
-            <span class="demo-panel__label">Live engine mapping</span>
-            <span class="demo-panel__status" id="demo-status" role="status">Local sandbox: 0 B sent</span>
+        <div class="demo-stage" aria-label="Interactive CrispType input mapping">
+          <div class="demo-stage__top">
+            <div class="demo-tabs" role="group" aria-label="Try an input mode">
+              <button class="demo-tab" type="button" data-demo="mixed" aria-pressed="true">Mixed lattice</button>
+              <button class="demo-tab" type="button" data-demo="asr" aria-pressed="false">Voice strip</button>
+              <button class="demo-tab" type="button" data-demo="calc" aria-pressed="false">Inline math</button>
+              <button class="demo-tab" type="button" data-demo="macro" aria-pressed="false">Date macro</button>
+            </div>
+            <span class="demo-status" role="status">
+              <span class="demo-status__dot" aria-hidden="true"></span>
+              <span id="demo-status">Local sandbox: 0 B sent</span>
+            </span>
           </div>
-          <div class="demo-tray" role="group" aria-label="Try an input mode">
-            <button class="tray-key" type="button" data-demo="mixed" aria-pressed="true">Mixed lattice</button>
-            <button class="tray-key" type="button" data-demo="asr" aria-pressed="false">Voice strip</button>
-            <button class="tray-key" type="button" data-demo="calc" aria-pressed="false">Inline math</button>
-            <button class="tray-key" type="button" data-demo="macro" aria-pressed="false">Date macro</button>
-          </div>
-          <div class="demo-body">
+          <div class="demo-panes">
             <div class="demo-pane">
-              <span class="demo-pane__head" id="demo-in-label">Raw buffer</span>
-              <div class="demo-pane__code" id="demo-in">wojuedeneonjiashangastrahaoyong</div>
-              <div class="demo-pane__meta" id="demo-in-meta">56-char single-buffer CN + EN input</div>
+              <span class="demo-pane__label" id="demo-in-label">Raw keystroke buffer</span>
+              <div class="demo-pane__input" id="demo-in">wojuedeneonjiashangastrahaoyong</div>
+              <div class="demo-pane__meta" id="demo-in-meta">56-char single-buffer CN + EN without mode switch</div>
             </div>
             <div class="demo-pane">
-              <span class="demo-pane__head" id="demo-out-label">Output</span>
-              <div class="demo-pane__out" id="demo-out">我觉得Neon加上Astra好用</div>
-              <div class="demo-pane__meta" id="demo-out-meta">Off-heap mmap, 0 network calls</div>
+              <span class="demo-pane__label" id="demo-out-label">Committed output</span>
+              <div class="demo-pane__output" id="demo-out">我觉得Neon加上Astra好用</div>
+              <div class="demo-pane__meta" id="demo-out-meta">Off-heap mmap lookup (1,840,035 ZH + 57,382 EN)</div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section--graphite" id="boundary" aria-labelledby="boundary-title">
+    <section class="section--stage" id="boundary" aria-labelledby="boundary-title">
       <div class="container">
-        <div class="section-head">
+        <div class="section-header">
+          <span class="kicker">Data boundary</span>
           <h2 id="boundary-title">Every byte stays visible</h2>
-          <p class="section-head__copy">Zero developer servers, zero analytics SDKs, and an in-app Data-Destination Ledger.</p>
+          <p class="section-header__copy">Zero developer servers, zero analytics SDKs, and an in-app Data-Destination Ledger.</p>
         </div>
 
         <div class="boundary-grid">
-          <div class="boundary-box boundary-box--local">
-            <span class="boundary-stat">0 B</span>
-            <h3>Default on-device sandbox</h3>
+          <div class="boundary-card boundary-card--local">
+            <div class="boundary-card__head">
+              <span class="boundary-stat">0 B</span>
+              <span class="boundary-badge">Default</span>
+            </div>
+            <h3>On-device sandbox</h3>
             <ul class="boundary-list">
-              <li>Keystrokes, surrounding editor context, and personal weights stay in the local sandbox.</li>
+              <li>Keystrokes, surrounding editor context, and personal weights stay inside the local Android sandbox.</li>
               <li>16 kHz audio runs locally via Silero-VAD and Sherpa-ONNX offline models.</li>
               <li>Sensitive clipboard passwords never touch disk; SAF .zip backups strip API keys.</li>
             </ul>
           </div>
-          <div class="boundary-box">
-            <span class="boundary-stat">Opt-in</span>
+          <div class="boundary-card">
+            <div class="boundary-card__head">
+              <span class="boundary-stat">Opt-in</span>
+              <span class="boundary-badge boundary-badge--muted">User-triggered</span>
+            </div>
             <h3>Explicit external endpoints</h3>
             <ul class="boundary-list">
               <li>One-way model downloads from HuggingFace or ModelScope only on tap.</li>
@@ -220,51 +246,53 @@
 
     <section class="section" id="features" aria-labelledby="features-title">
       <div class="container">
-        <div class="section-head">
+        <div class="section-header">
+          <span class="kicker">Engine &amp; ergonomics</span>
           <h2 id="features-title">Built for fast hands and private fields</h2>
-          <p class="section-head__copy">Universal Android 8.0–16 26-key ergonomics paired with zero-copy native memory lookup, surrounding editor context, and inline autofill.</p>
+          <p class="section-header__copy">Universal Android 8.0–16 26-key ergonomics paired with zero-heap native memory lookup, surrounding editor context, and inline autofill.</p>
         </div>
 
         <div class="bento">
-          <article class="cut bento__cell bento__cell--wide">
-            <span class="bento__figure" data-lexicon-total>1,897,417</span>
-            <h3>Off-heap mmap lexicon, spoken bigrams, and five Shuangpin schemas</h3>
-            <p class="bento__desc">MappedByteBuffer packs 1,840,035 Chinese entries, 57,382 English entries, and 420,000 spoken bigrams for O(log B) lookup, valid-Quanpin fat-finger rescue, and 56-char CN/EN mixed sentences across Full Pinyin, Xiaohe, Ziranma, Microsoft, Common, and Smart ABC.</p>
-            <div class="bento__code"><code>crisptype_mmap.bin</code> (415 syllables, spoken Mandarin calibration)</div>
+          <article class="bento__card bento__card--wide">
+            <span class="bento__metric" data-lexicon-total>1,897,417</span>
+            <h3>Zero-heap block-mmap lexicon, spoken bigrams, and five Shuangpin schemas</h3>
+            <p class="bento__desc">MappedByteBuffer packs 1,840,035 Chinese entries, 57,382 English entries, and 420,000 spoken bigrams for O(log B) lookup, in-place Pinyin preedit editing, valid-Quanpin fat-finger rescue, and 56-char CN/EN mixed sentences across Full Pinyin, Xiaohe, Ziranma, Microsoft, Common, and Smart ABC.</p>
+            <div class="bento__tag"><code>crisptype_mmap.bin</code> · 415 syllables · zero-heap CTB2 v3</div>
           </article>
 
-          <article class="cut bento__cell bento__cell--narrow">
-            <span class="bento__figure">Context LM</span>
+          <article class="bento__card bento__card--narrow">
+            <span class="bento__metric">Context LM</span>
             <h3>Surrounding context &amp; Autofill</h3>
             <p class="bento__desc">100% local cursor context disambiguates homophones across 6 domains while Android 11+ InlineSuggestionsRequest renders Passkeys and OTP chips with strict password incognito.</p>
-            <div class="bento__code">Zero-cloud editor context + password incognito</div>
+            <div class="bento__tag">Zero-cloud editor context + password incognito</div>
           </article>
 
-          <article class="cut bento__cell bento__cell--half">
-            <span class="bento__figure">&lt; 0.2 ms</span>
+          <article class="bento__card bento__card--half">
+            <span class="bento__metric">&lt; 0.2 ms</span>
             <h3>Pre-warmed voice, smart period strip &amp; 2026 SLMs</h3>
             <p class="bento__desc">Models pre-warm on open, stream text on spacebar hold, strip oral fillers and awkward trailing periods in Chinese chat, and support on-device MiniCPM5 / Qwen3.5 / Gemma-4 SLM presets.</p>
-            <div class="bento__code">Silero-VAD + Sherpa-ONNX streaming &amp; trailing-period guard</div>
+            <div class="bento__tag">Silero-VAD + Sherpa-ONNX streaming &amp; trailing-period guard</div>
           </article>
 
-          <article class="cut bento__cell bento__cell--half">
-            <span class="bento__figure">26% wider</span>
+          <article class="bento__card bento__card--half">
+            <span class="bento__metric">26% wider</span>
             <h3>Dual-mode gestures, 1-tap rich backspace &amp; macros</h3>
-            <p class="bento__desc">Slow-glide cursor and fast-swipe one-handed mode, 1-tap native Backspace for chat ImageSpan emojis and @mentions, two-thumb rollover magnifier, locked symbol panel, plus lunar and BigDecimal macros.</p>
-            <div class="bento__code"><code>=128*3.5</code>, <code>rq</code>, <code>nl</code>, 90% to 115% height</div>
+            <p class="bento__desc">Boundary-safe slow-glide cursor and fast-swipe one-handed mode, 1-tap native Backspace for chat ImageSpan emojis and @mentions, two-thumb rollover magnifier, locked symbol panel, plus lunar and BigDecimal macros.</p>
+            <div class="bento__tag"><code>=128*3.5</code> · <code>rq</code> · <code>nl</code> · 90%–115% height</div>
           </article>
         </div>
       </div>
     </section>
 
-    <section class="section section--tinted" id="asr" aria-labelledby="asr-title">
+    <section class="section section--subtle" id="asr" aria-labelledby="asr-title">
       <div class="container">
-        <div class="section-head">
+        <div class="section-header">
+          <span class="kicker">Offline speech</span>
           <h2 id="asr-title">Seven on-device speech tiers</h2>
-          <p class="section-head__copy">CrispType inspects ARM CPU extensions and RAM to mark the right offline tier for your phone.</p>
+          <p class="section-header__copy">CrispType inspects ARM CPU extensions and RAM to recommend the right offline model tier for your phone.</p>
         </div>
 
-        <div class="table-wrap">
+        <div class="table-shell">
           <table class="asr-table">
             <thead>
               <tr>
@@ -278,49 +306,49 @@
             <tbody>
               <tr>
                 <td>Paraformer Lite</td>
-                <td class="mono-cell">79 MB</td>
+                <td><span class="size-pill">79 MB</span></td>
                 <td>Chinese, English</td>
                 <td>4 GB+ entry phones</td>
                 <td>Low RAM footprint on ARMv8.0</td>
               </tr>
               <tr class="asr-row--rec">
-                <td>SenseVoice Balanced (INT8)</td>
-                <td class="mono-cell">229 MB</td>
+                <td><span class="model-cell"><span>SenseVoice Balanced (INT8)</span><span class="rec-badge">Recommended</span></span></td>
+                <td><span class="size-pill">229 MB</span></td>
                 <td>Chinese, English, Cantonese, Japanese, Korean</td>
                 <td>6 GB+ mainstream phones</td>
                 <td>Built-in punctuation and mixed CN/EN</td>
               </tr>
               <tr>
                 <td>FireRedASR2-CTC Fast</td>
-                <td class="mono-cell">740 MB</td>
+                <td><span class="size-pill">740 MB</span></td>
                 <td>Chinese, English</td>
                 <td>8 GB+ sub-flagships</td>
                 <td>Parallel CTC for long sentences</td>
               </tr>
               <tr>
                 <td>SenseVoice Lossless (FP32)</td>
-                <td class="mono-cell">894 MB</td>
+                <td><span class="size-pill">894 MB</span></td>
                 <td>Chinese, English, Cantonese, Japanese, Korean</td>
                 <td>8 GB+ sub-flagships</td>
                 <td>Full FP32 precision in noise</td>
               </tr>
               <tr>
                 <td>Qwen3-ASR 0.6B (INT8)</td>
-                <td class="mono-cell">937 MB</td>
+                <td><span class="size-pill">937 MB</span></td>
                 <td>Multilingual and dialects</td>
                 <td>8 GB+ flagships</td>
                 <td>Custom hotword bias and dialects</td>
               </tr>
               <tr>
                 <td>FireRedASR2-AED 1.1B</td>
-                <td class="mono-cell">1.46 GB</td>
+                <td><span class="size-pill">1.46 GB</span></td>
                 <td>Chinese, English</td>
                 <td>12 GB+ flagships</td>
                 <td>AED plus CT-Transformer punctuation</td>
               </tr>
               <tr>
                 <td>Qwen3-ASR 1.7B (INT8)</td>
-                <td class="mono-cell">2.24 GB</td>
+                <td><span class="size-pill">2.24 GB</span></td>
                 <td>52 languages and dialects</td>
                 <td>12 GB+ top flagships</td>
                 <td>Highest on-device context accuracy</td>
@@ -331,46 +359,54 @@
       </div>
     </section>
 
-    <section class="section" id="install" aria-labelledby="install-title">
+    <section class="section" id="verify" aria-labelledby="verify-title">
       <div class="container">
-        <div class="section-head">
-          <h2 id="install-title" data-install-heading>Install v2.6.0 on Android</h2>
-          <p class="section-head__copy">One persistent signing key preserves offline models and learned words across upgrades on all Android 8.0–16 phones.</p>
+        <div class="section-header">
+          <span class="kicker">Verification &amp; license</span>
+          <h2 id="verify-title">Checksums and open-source terms</h2>
+          <p class="section-header__copy">One persistent signing key preserves offline models and learned words across every in-place upgrade.</p>
         </div>
 
-        <div class="install-grid">
-          <div class="cut install-box">
-            <h3>Release package</h3>
-            <dl class="spec-dl">
-              <div class="spec-dl__row">
-                <dt>Artifact</dt>
+        <div class="verify-grid">
+          <div class="verify-card">
+            <div class="verify-card__head">
+              <h3>Release integrity</h3>
+              <span class="verify-ver" data-release-badge>v2.6.0</span>
+            </div>
+            <dl class="spec-list">
+              <div class="spec-row">
+                <dt>Package</dt>
                 <dd class="mono" data-release-artifact>CrispType-android-arm64-v2.6.0.apk (60.6 MB)</dd>
               </div>
-              <div class="spec-dl__row">
-                <dt>Platform</dt>
-                <dd>All Android 8.0 to Android 16 phones (arm64-v8a)</dd>
+              <div class="spec-row">
+                <dt>Compatibility</dt>
+                <dd>Android 8.0 to Android 16 (arm64-v8a)</dd>
               </div>
-              <div class="spec-dl__row">
+              <div class="spec-row">
                 <dt>APK SHA-256</dt>
-                <dd class="mono" data-apk-sha256>6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a</dd>
+                <dd class="sha-row">
+                  <span class="sha-value" data-apk-sha256>6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a</span>
+                  <button class="copy-btn" type="button" data-copy-target="apk-sha256">Copy</button>
+                </dd>
               </div>
-              <div class="spec-dl__row">
+              <div class="spec-row">
                 <dt>Signing SHA-256</dt>
-                <dd class="mono">a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae</dd>
+                <dd class="sha-row">
+                  <span class="sha-value">a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae</span>
+                  <button class="copy-btn" type="button" data-copy="a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae">Copy</button>
+                </dd>
               </div>
             </dl>
-            <div class="hero__actions">
-              <a class="key key--primary" data-download-apk data-release-dl-full href="https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk">Download v2.6.0 APK</a>
-              <a class="key" data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Release notes</a>
-            </div>
+            <a class="inline-link" data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">View release notes &amp; past builds →</a>
           </div>
 
-          <div class="cut install-box">
-            <h3>MITNC-1.1 open source</h3>
-            <p class="bento__desc">Licensed under MIT + No Capture (LicenseRef-MITNC-1.1). Commercial use, forks, and resale stay 100% free for every non-excluded user, while TDM and AI training rights are reserved against asymmetric capture.</p>
-            <div class="hero__actions">
-              <a class="key" href="https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE" target="_blank" rel="noopener">Read MITNC-1.1</a>
+          <div class="verify-card">
+            <div class="verify-card__head">
+              <h3>MITNC-1.1 open source</h3>
+              <span class="verify-ver">MIT + No Capture</span>
             </div>
+            <p class="bento__desc">Licensed under MIT + No Capture (LicenseRef-MITNC-1.1). Commercial use, forks, and distribution stay 100% free for every non-excluded user, while text-and-data-mining (TDM) and AI training rights are reserved against asymmetric capture.</p>
+            <a class="inline-link" href="https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE" target="_blank" rel="noopener">Read full MITNC-1.1 license →</a>
           </div>
         </div>
       </div>
@@ -378,17 +414,19 @@
   </main>
 
   <footer class="footer">
-    <div class="container footer__mast">
-      <a class="brand" href="#top">
-        <img src="./assets/logo.png" width="28" height="28" alt="CrispType icon">
-        <span>CrispType 轻言</span>
-      </a>
-      <div class="footer__links">
-        <a href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">GitHub repository</a>
-        <a data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE" target="_blank" rel="noopener">MITNC-1.1 License</a>
-        <a href="https://me.exusiai.uk/">Created by Zhuang Mengjin</a>
-        <a href="./llms.txt">llms.txt</a>
+    <div class="container">
+      <div class="footer__inner">
+        <a class="brand" href="#top">
+          <img src="./assets/logo.png" width="24" height="24" alt="CrispType icon">
+          <span>CrispType<span class="brand__zh">轻言</span></span>
+        </a>
+        <div class="footer__links">
+          <a href="https://github.com/Lee-Juntong/CrispType" target="_blank" rel="noopener">GitHub</a>
+          <a data-release-notes href="https://github.com/Lee-Juntong/CrispType/releases/latest" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/Lee-Juntong/CrispType/blob/main/LICENSE" target="_blank" rel="noopener">MITNC-1.1</a>
+          <a href="https://me.exusiai.uk/">Created by Zhuang Mengjin</a>
+          <a href="./llms.txt">llms.txt</a>
+        </div>
       </div>
       <p class="footer__note">Open-source Android 8.0–16 IME hosted alongside source at github.com/Lee-Juntong/CrispType. Zero analytics, zero cookies, zero external trackers.</p>
     </div>
