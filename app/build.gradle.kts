@@ -14,15 +14,11 @@ android {
         applicationId = "io.github.leejuntong.crisptype"
         minSdk = 26
         targetSdk = 34
-        versionCode = 260
-        versionName = "2.6.0"
+        versionCode = 261
+        versionName = "2.6.1"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
-    }
-
-    androidResources {
-        noCompress += listOf("bin")
     }
 
     compileOptions {

@@ -28,6 +28,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
+import android.text.TextUtils
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.TypedValue
@@ -46,7 +47,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * CrispType (轻言) v2.5.0 — Universal Android 8.0–16 Adaptive Minimalist Settings App.
+ * CrispType (轻言) v2.6.1 — Universal Android 8.0–16 Adaptive Minimalist Settings App.
  */
 class MainActivity : Activity() {
 
@@ -1750,31 +1751,94 @@ class MainActivity : Activity() {
         modelNameInput = nameInput
 
         val presets2026 = ContextualLexiconIntelligence.SLM_PRESETS_2026
-        val shortLabels = listOf("MiniCPM5-1B", "Qwen3.5-2B", "Hunyuan-1.8B", "Gemma-4-E2B", "Qwen3.5-0.8B")
-        val curSlmIdx = presets2026.indexOfFirst { it.modelId.equals(prefs.tier3ModelName, ignoreCase = true) }
-            .let { if (it < 0) 0 else it }
+        val presetTabs = ArrayList<TextView>(presets2026.size)
 
         val presetHintTv = TextView(this).apply {
-            val initP = presets2026[curSlmIdx]
-            text = "${initP.displayTitle} · 内存 ${initP.ramBudget}\n适用：${initP.bestFor}"
             setTextColor(cTextSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.6f)
             setPadding(0, dp(2f), 0, dp(8f))
         }
 
-        box.addView(makeSegmentedControl(shortLabels, curSlmIdx) { idx ->
-            val p = presets2026[idx]
-            prefs.tier3ModelName = p.modelId
-            nameInput.setText(p.modelId)
-            presetHintTv.text = "${p.displayTitle} · 内存 ${p.ramBudget}\n适用：${p.bestFor}"
-            refreshStatuses()
-        }.apply {
+        fun syncPresetSelectionUi(activeModelId: String) {
+            val trimmed = activeModelId.trim()
+            val matchedIdx = presets2026.indexOfFirst { it.modelId.equals(trimmed, ignoreCase = true) }
+            for ((i, tv) in presetTabs.withIndex()) {
+                val active = (i == matchedIdx)
+                tv.background = if (active) {
+                    roundedShape(cActivePill, 10f, strokeColor = cAccent, strokeWidthDp = 1.25f)
+                } else {
+                    roundedShape(Color.TRANSPARENT, 10f)
+                }
+                tv.setTextColor(if (active) cAccent else cTextSecondary)
+                tv.typeface = if (active) Typeface.create("sans-serif-medium", Typeface.BOLD) else Typeface.DEFAULT
+            }
+            if (matchedIdx >= 0) {
+                val p = presets2026[matchedIdx]
+                presetHintTv.text = "${p.displayTitle} · 内存 ${p.ramBudget}\n适用：${p.bestFor}"
+            } else {
+                val label = trimmed.ifEmpty { "minicpm5-1b" }
+                presetHintTv.text = "自定义模型 ($label)\n适用：按下方填写的本地或兼容 OpenAI 接口标识调用"
+            }
+        }
+
+        val presetGrid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedShape(cTrackBg, 13f)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(6f); bottomMargin = dp(6f) }
-        })
+        }
+        val colsPerRow = 3
+        val rowCount = (presets2026.size + colsPerRow - 1) / colsPerRow
+        for (r in 0 until rowCount) {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (r > 0) topMargin = dp(3.5f)
+                }
+            }
+            for (c in 0 until colsPerRow) {
+                val idx = r * colsPerRow + c
+                if (idx < presets2026.size) {
+                    val preset = presets2026[idx]
+                    val chip = TextView(this).apply {
+                        text = preset.shortLabel
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        isSingleLine = true
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.0f)
+                        setPadding(dp(4f), dp(8.5f), dp(4f), dp(8.5f))
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (c > 0) marginStart = dp(3.5f)
+                        }
+                        setOnClickListener {
+                            prefs.tier3ModelName = preset.modelId
+                            nameInput.setText(preset.modelId)
+                            syncPresetSelectionUi(preset.modelId)
+                            refreshStatuses()
+                        }
+                    }
+                    presetTabs.add(chip)
+                    rowLayout.addView(chip)
+                } else {
+                    rowLayout.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply {
+                            if (c > 0) marginStart = dp(3.5f)
+                        }
+                    })
+                }
+            }
+            presetGrid.addView(rowLayout)
+        }
+        syncPresetSelectionUi(prefs.tier3ModelName)
 
+        box.addView(presetGrid)
         box.addView(presetHintTv)
         box.addView(nameInput)
 
@@ -1795,8 +1859,11 @@ class MainActivity : Activity() {
 
         val actRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actRow.addView(makePillButton("保存接口配置", primary = true, weight = 1f) {
-            prefs.tier3ModelName = nameInput.text.toString()
+            val savedModel = nameInput.text.toString().trim().ifEmpty { "minicpm5-1b" }
+            nameInput.setText(savedModel)
+            prefs.tier3ModelName = savedModel
             prefs.tier3EndpointUrl = endpointInput.text.toString()
+            syncPresetSelectionUi(savedModel)
             refreshStatuses()
             Toast.makeText(this, "已保存端侧小模型配置", Toast.LENGTH_SHORT).show()
         }.apply {
@@ -2405,5 +2472,5 @@ class MainActivity : Activity() {
         runCatching {
             @Suppress("DEPRECATION")
             packageManager.getPackageInfo(packageName, 0).versionName?.takeIf { it.isNotBlank() }
-        }.getOrNull() ?: "2.5.0"
+        }.getOrNull() ?: "2.6.1"
 }

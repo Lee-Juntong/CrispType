@@ -25,7 +25,7 @@
 
 **轻言（CrispType）的目标很纯粹：做一款兼容所有 Android 8.0 – Android 16（`arm64-v8a`）手机、不绑定任何应用或单一手机厂商系统生态、端侧算力拉满、且让用户 100% 看清每一字节数据去向的独立跨应用输入法。**
 
-| 核心维度 | 轻言 CrispType `v2.6.0` | 传统商业联网输入法 | 单一生态绑定输入法 |
+| 核心维度 | 轻言 CrispType `v2.6.1` | 传统商业联网输入法 | 单一生态绑定输入法 |
 | :--- | :--- | :--- | :--- |
 | **系统与机型兼容** | **全系 Android 8.0 – Android 16 (`arm64-v8a`) 手机通用**（自适应手势底栏与屏幕圆角） | 通用安卓，但后台常驻服务较重 | 通用安卓，但强绑定单一应用账号 |
 | **按键、上下文与词频** | **100% 留存本机应用沙箱**，端侧光标上下文语义消歧 + SAF `.zip` 离线备份 | 默认同步云端账号体系与行为画像 | 依附宿主生态云端同步 |
@@ -69,11 +69,11 @@ flowchart LR
 ## 核心特性
 
 ### 0. 189.7 万全领域现代双语词库、零堆内存分块 `mmap` 引擎、拼音原地回改与光标触底防消失（`v2.6` 全新升级）
-- **189.7 万全领域现代双语词库 + 42.0 万真实对话二元语法 + 零堆内存分块前缀 `mmap` 引擎**：内置词库从 29.1 万跨越式扩充至 **1,840,035 条现代中文词条（覆盖日常口语、2026 消费品牌/健身卡券/本地生活 O2O/地名/百科专名/八大专业领域）、57,382 条全 A–Z 英文词条、567,486 组高频多字简拼索引与 420,000 组口语对话二元语法**（100% 宽松开源协议）；全新设计 64 词前缀压缩分块 `MappedByteBuffer` 引擎（`CTB2 v3`），百万级词库直接驻留系统页缓存（JVM 堆增量仅 `< 2 MB`、`O(log B)` 毫秒级并发定位），并彻底修复全小写拼音在中英混输下被短英文缩写误抢占的问题（如 `lekecika` / `lkck` 精准命中 `乐刻次卡`，同时完整保留显式大写 `这个项目的CI流程` / `我们是AI公司` 与品牌词混输）。
+- **189.7 万全领域现代双语词库 + 42.0 万真实对话二元语法 + 零堆内存分块前缀 `mmap` 引擎**：内置词库从 29.1 万跨越式扩充至 **1,840,035 条现代中文词条（覆盖日常口语、2026 消费品牌/健身卡券/本地生活 O2O/地名/百科专名/八大专业领域）、57,382 条全 A–Z 英文词条、567,486 组高频多字简拼索引与 420,000 组口语对话二元语法**（100% 宽松开源协议）；全新设计 64 词前缀压缩分块 `MappedByteBuffer` 引擎（`CTB2 v3`），APK 高压缩打包（下载体积仅约 `38.5 MB`）+ 首次安装单次原子解包至系统页缓存（JVM 堆增量仅 `< 2 MB`、`O(log B)` 毫秒级并发定位），并彻底修复全小写拼音在中英混输下被短英文缩写误抢占的问题（如 `lekecika` / `lkck` 精准命中 `乐刻次卡`，同时完整保留显式大写 `这个项目的CI流程` / `我们是AI公司` 与品牌词混输）。
 - **中文拼音预编辑串原地点击/横滑回改与光标横滑触底零失焦防消失**：中文输入过程中发现前序拼音字母输错或漏输时，可直接手动点击输入框下划线拼音串内的任意前序字母（或在空格键/26 键区横滑移动拼音内光标），按退格删改并原地插入新字母后无缝继续正常选词，不丢失、不提前截断当前拼音串；同时将全局横滑移动光标升级为 `setSelection` 直达定位 + 首尾边界防越界锁止 + UAX #29 多码点 Emoji / `ImageSpan` 原子步进，彻底消除滑到输入框最左或最右边界时焦点跳出输入框导致光标消失的问题。
 - **100% 端侧上下文语义感知选词（`beforeCursor` + `afterCursor`）与现代口语首词重标定**：在非密码/非无痕输入框内纯本地读取光标前后上下文，驱动双向跨词搭配粘合、应用包名隔离的当前会话专名词频自适应与六大领域（AI 编程、数学学术、办公文档、财经法律、日常聊天、生活购物）同音词实时消歧；引入逐音节字频熟悉度校验压制生僻古文同音词。
 - **中文候选常驻自愈架构、双拇指滚敲防重击与富文本表情（`ImageSpan`）一键退格**：启用 `android:largeHeap` 与 `<10ms` 核心词表瞬时预热自愈架构；修复双指高速交替敲击长按误触发并加入悬浮按键放大镜；对聊天应用内置富文本表情（如 `[庆祝]`）与 `@群成员` 标签派发原生 `KEYCODE_DEL` 实现**单次点击整颗退格**，同时保留多码点组合 Unicode Emoji（ZWJ / 国旗 / 肤色）原子整簇退格。
-- **中文语音末尾智能免句号与 2026 端侧小模型预设**：中文/粤语语音定稿默认自动去除末尾生硬的陈述句号（完整保留句中分句标点、`？`/`！` 与日文假名句号），并内置 `MiniCPM5-1B`、`MNN-Pocket-0.3B`、`Qwen3.5-2B`、`Hunyuan-1.8B`、`Gemma-4-E2B` 端侧小模型预设。
+- **中文语音末尾智能免句号与 2026 端侧小模型预设**：中文/粤语语音定稿默认自动去除末尾生硬的陈述句号（完整保留句中分句标点、`？`/`！` 与日文假名句号），并内置 `MiniCPM5-1B`、`MNN-Pocket-0.3B`、`Qwen3.5-2B`、`Qwen3.5-0.8B`、`Hunyuan-1.8B`、`Gemma-4-E2B` 端侧小模型预设。
 
 ### 1. 键盘横滑速率双模手势、8105 现代字频校准与一键双栏符号库（`v2.3 – v2.4`）
 - **横滑速率双模手势**：慢速左右平推（`< 750 dp/s`）顺滑逐字移动光标，快速左右横扫（`>= 760 dp/s`）一键切换左/右单手模式；全 7 档离线语音与云端语音均支持实时流式预览。
@@ -81,7 +81,7 @@ flowchart LR
 
 ### 2. 五大双拼方案、单缓冲区中英混输与堆外 `mmap` 二元词库（`v2.0+`）
 - **全拼 + 五大主流双拼 100% 音节覆盖**：内置 **全拼（默认）、小鹤双拼、自然码、微软双拼、通用双拼（`; = ing`）、智能 ABC**，覆盖全部 415 个标准拼音音节。
-- **堆外 `MappedByteBuffer` 零拷贝词库与候选词长按固定/删除**：`crisptype_mmap.bin` 采用 APK 无压缩页对齐内存映射（`O(log B)` 零堆内存二分检索）；长按任意候选词即可弹出悬浮胶囊 **「固定首位 / 取消固定 | 删除该词 | 撤销删除」**。
+- **堆外 `MappedByteBuffer` 零堆内存词库与候选词长按固定/删除**：`crisptype_mmap.bin` 采用 APK 高压缩打包 + 本地单次原子解包内存映射（`O(log B)` 零堆内存二分检索）；长按任意候选词即可弹出悬浮胶囊 **「固定首位 / 取消固定 | 删除该词 | 撤销删除」**。
 
 ### 3. Android 11+ 系统级密码库内联自动填充、动态宏与离线语音退格自学习（`v2.0+`）
 - **原生内联自动填充与剪贴板隐私保护**：零第三方闭源依赖实现 Android 11+ (`API 30+`) 标准 `InlineSuggestionsRequest` v1 协议，支持系统密码服务、第三方密码管理器与通行密钥（Passkeys），遵循 Android 13+ `EXTRA_IS_SENSITIVE` 密码防留存并提供 3 分钟短信验证码快填芯片。
@@ -103,11 +103,11 @@ flowchart LR
 
 ## 下载与安装
 
-1. **一键直链下载最新版**：点击 [**下载最新正式版 APK**](https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)，或前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) / [**官方网站 crisptype.exusiai.uk**](https://crisptype.exusiai.uk/) 下载当前版本 [`CrispType-android-arm64-v2.6.0.apk`](https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk)（支持所有 Android 8.0 – Android 16 的 `arm64-v8a` 手机）。
+1. **一键直链下载最新版**：点击 [**下载最新正式版 APK**](https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk)，或前往 [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) / [**官方网站 crisptype.exusiai.uk**](https://crisptype.exusiai.uk/) 下载当前版本 [`CrispType-android-arm64-v2.6.1.apk`](https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.1/CrispType-android-arm64-v2.6.1.apk)（支持所有 Android 8.0 – Android 16 的 `arm64-v8a` 手机）。
 2. 安装后打开桌面 **「轻言 CrispType」** 应用，按向导依次点击 **「1. 启用输入法」** 与 **「2. 切换为轻言」**。
 3. 如需离线语音输入，在设置页「语音输入与模型管理」中点选任意带 **`推荐`** 标记的模型即可一键下载至本机。
 
-> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`，当前安装包 APK SHA-256 指纹：`6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a`）。从旧版直接覆盖安装即可无缝升级至 `v2.6.0`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
+> **无损覆盖升级承诺**：所有官方 Release 安装包均使用同一把持久化发布密钥签名（证书 SHA-256 指纹：`a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`，当前安装包 APK SHA-256 指纹：`6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a`）。从旧版直接覆盖安装即可无缝升级至 `v2.6.1`，**已下载的离线语音模型、个人词频、自定义热词与本地统计数据均完整保留**。
 
 ## 从源码构建
 
@@ -149,7 +149,7 @@ Mobile keyboard users often face a trade-off: keyboards tied to a single super-a
 
 **CrispType (轻言) is built as an independent, vendor-neutral Android Input Method Engine for all Android 8.0–16 (`arm64-v8a`) phones that maximizes on-device intelligence while making every byte of data flow 100% transparent and auditable.**
 
-| Dimension | CrispType (轻言) `v2.6.0` | Traditional Cloud Commercial IMEs | Single-Ecosystem-Bound IMEs |
+| Dimension | CrispType (轻言) `v2.6.1` | Traditional Cloud Commercial IMEs | Single-Ecosystem-Bound IMEs |
 | :--- | :--- | :--- | :--- |
 | **Device Compatibility** | **All Android 8.0 – Android 16 (`arm64-v8a`) phones** (adaptive gesture insets & screen corners) | Universal Android, heavy background daemons | Universal Android, tied to host app account |
 | **Keystrokes, Context & Lexicon** | **100% inside local app sandbox**, on-device cursor context LM + SAF `.zip` backup | Synced to vendor accounts & cloud profiles by default | Tied to host ecosystem cloud sync |
@@ -193,11 +193,11 @@ flowchart LR
 ## Key Features
 
 ### 0. 1.90M Full-Domain Modern Bilingual Lexicon, Zero-Heap Block `mmap` Index, In-Place Pinyin Preedit Editing & Boundary-Safe Cursor Scrubbing (`New in v2.6`)
-- **1,897,417 Permissive Bilingual Entries + 420,000 Spoken Bigrams + Zero-Heap Front-Coded Block `mmap`**: Off-heap `crisptype_mmap.bin` (`CTB2 v3`) scales from 291K to **1,840,035 modern Chinese entries (covering daily speech, 2026 consumer/O2O/fitness brands, place names, encyclopedic entities, and 8 THUOCL specialist domains), 57,382 full A–Z English entries, 567,486 multi-initial Jianpin keys, and 420,000 conversational bigrams** with `< 2 MB` JVM heap delta and thread-safe `O(log B)` 64-entry front-coded block search, while eliminating lowercase acronym collisions (`ci`/`ai`) in 56-character single-buffer CN+EN mixed typing.
+- **1,897,417 Permissive Bilingual Entries + 420,000 Spoken Bigrams + Zero-Heap Front-Coded Block `mmap`**: Off-heap `crisptype_mmap.bin` (`CTB2 v3`) scales from 291K to **1,840,035 modern Chinese entries (covering daily speech, 2026 consumer/O2O/fitness brands, place names, encyclopedic entities, and 8 THUOCL specialist domains), 57,382 full A–Z English entries, 567,486 multi-initial Jianpin keys, and 420,000 conversational bigrams** packed with `DEFLATE-9` (`~38.5 MB` APK) and atomically mapped with `< 2 MB` JVM heap delta and thread-safe `O(log B)` 64-entry front-coded block search, while eliminating lowercase acronym collisions (`ci`/`ai`) in 56-character single-buffer CN+EN mixed typing.
 - **In-Place Pinyin Preedit Cursor Editing & Boundary-Safe Zero-Focus-Escape Cursor Scrubbing**: Tap directly onto any earlier letter inside an underlined Pinyin preedit (or scrub left/right across the spacebar or keyboard body) to Backspace and insert replacement letters in-place without losing or prematurely committing the composing buffer; horizontal cursor scrubbing now uses boundary-clamped `setSelection` with UAX #29 ZWJ/flag/skin-tone and `ImageSpan` cluster stepping so scrubbing to index `0` or `text.length` never triggers Android/Compose spatial focus escape or cursor disappearance.
 - **100% On-Device Surrounding Editor Context (`beforeCursor` + `afterCursor`) & Spoken Mandarin Calibration**: Reads surrounding editor context locally in non-sensitive fields for bidirectional collocation glue, package-scoped session Cache-LM, and 6-domain homophone disambiguation, paired with per-syllable character familiarity checks that demote archaic literary homophones.
 - **Self-Healing Lexicon Architecture, Two-Thumb Rollover & 1-Tap Rich-Emoji Backspace**: Enables `android:largeHeap` with `<10ms` core lexicon instant warm-up; eliminates accidental long-press triggers during fast two-thumb rollover typing with a floating keycap magnifier; dispatches genuine `KEYCODE_DEL` for chat custom `ImageSpan` emojis (`[庆祝]`) and `@mentions` so they delete cleanly in **1 tap** while keeping atomic multi-codepoint Unicode ZWJ/flag/skin-tone deletion.
-- **Smart Trailing-Period Removal for Chinese Voice & 2026 On-Device SLM Presets**: Strips stiff trailing declarative periods in Chinese/Cantonese voice dictation (preserving mid-sentence punctuation, `?`/`!`, and Japanese Kana `。`), and adds `MiniCPM5-1B`, `MNN-Pocket-0.3B`, `Qwen3.5-2B`, `Hunyuan-1.8B`, and `Gemma-4-E2B` presets.
+- **Smart Trailing-Period Removal for Chinese Voice & 2026 On-Device SLM Presets**: Strips stiff trailing declarative periods in Chinese/Cantonese voice dictation (preserving mid-sentence punctuation, `?`/`!`, and Japanese Kana `。`), and adds `MiniCPM5-1B`, `MNN-Pocket-0.3B`, `Qwen3.5-2B`, `Qwen3.5-0.8B`, `Hunyuan-1.8B`, and `Gemma-4-E2B` presets.
 
 ### 1. Velocity-Gated Dual Gestures, Ergonomic Vector-Comma 26-Key Layout & Locked Symbol Library (`v2.3 – v2.4`)
 - **Dual Horizontal Gestures**: Slow horizontal glide (`< 750 dp/s`) scrubs the cursor smoothly; fast horizontal flick (`>= 760 dp/s`) toggles left/right one-handed mode.
@@ -226,11 +226,11 @@ CrispType inspects ARM CPU ISA extensions (`asimddp` / `i8mm`), core count, and 
 
 ## Installation & Reproducible Build
 
-1. **Direct Latest APK**: Click [**Download Latest Release APK**](https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk), or download **[`CrispType-android-arm64-v2.6.0.apk`](https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.0/CrispType-android-arm64-v2.6.0.apk)** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) or [**crisptype.exusiai.uk**](https://crisptype.exusiai.uk/) (`arm64-v8a`, all Android 8.0 – Android 16 phones).
+1. **Direct Latest APK**: Click [**Download Latest Release APK**](https://github.com/Lee-Juntong/CrispType/releases/latest/download/CrispType-android-arm64-latest.apk), or download **[`CrispType-android-arm64-v2.6.1.apk`](https://github.com/Lee-Juntong/CrispType/releases/download/v2.6.1/CrispType-android-arm64-v2.6.1.apk)** from [**GitHub Releases**](https://github.com/Lee-Juntong/CrispType/releases/latest) or [**crisptype.exusiai.uk**](https://crisptype.exusiai.uk/) (`arm64-v8a`, all Android 8.0 – Android 16 phones).
 2. Open **CrispType (轻言)** and follow the two-step setup wizard (**Enable IME** → **Select CrispType**).
 3. *(Optional)* Download any **`Recommended`** offline voice model in Settings for 100% offline streaming dictation.
 
-> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`, current APK SHA-256: `6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a`). Installing `v2.6.0` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
+> **Seamless In-Place Upgrade Guarantee**: All official releases are signed with the same persistent release certificate (SHA-256: `a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83b026cae`, current APK SHA-256: `6182d161c61a640913d060d1b2557b814925a2fea3fd6c1ae4434e201eb5269a`). Installing `v2.6.1` updates in place while **preserving all multi-GB offline voice models, learned user vocabulary, custom hotwords, and local statistics**.
 
 ```bash
 # Build permissive 1.90M lexicons, adaptive icons & off-heap mmap binary dictionary

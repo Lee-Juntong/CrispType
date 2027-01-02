@@ -33,13 +33,13 @@ DEFAULT_CERT_SHA256 = "a525587df0695f95172b5ada789d07c11f3a63f3f537b4478abf4df83
 def parse_gradle_version() -> tuple[str, str]:
     gradle_path = REPO_ROOT / "app/build.gradle.kts"
     if not gradle_path.exists():
-        return "2.6.0", "260"
+        return "2.6.1", "261"
     txt = gradle_path.read_text(encoding="utf-8")
     m_name = re.search(r'versionName\s*=\s*"([^"]+)"', txt)
     m_code = re.search(r"versionCode\s*=\s*(\d+)", txt)
     return (
-        m_name.group(1) if m_name else "2.6.0",
-        m_code.group(1) if m_code else "260",
+        m_name.group(1) if m_name else "2.6.1",
+        m_code.group(1) if m_code else "261",
     )
 
 
@@ -93,7 +93,7 @@ def resolve_release_context() -> dict[str, str]:
         if apk_path.exists():
             apk_size_mb = f"{apk_path.stat().st_size / (1024 * 1024):.1f} MB"
         else:
-            apk_size_mb = "65.7 MB"
+            apk_size_mb = "38.5 MB"
 
     apk_sha = os.environ.get("APK_SHA256", "").strip()
     if not apk_sha and apk_path.exists():
@@ -272,7 +272,7 @@ def sync_website_index(ctx: dict[str, str]) -> bool:
         s,
     )
     s = re.sub(
-        r'(<span class="[^"]*" data-lexicon-total>)[^<]+(</span>)',
+        r'(<span class="bento__figure" data-lexicon-total>)[^<]+(</span>)',
         rf"\g<1>{ctx['tot_cnt']}\2",
         s,
     )
@@ -289,29 +289,35 @@ def sync_website_index(ctx: dict[str, str]) -> bool:
         "index.html data-download-apk hrefs",
     )
     s = must_sub(
-        r'(<span\b[^>]*\bdata-release-badge\b[^>]*>)v[^<]+(</span>)',
-        rf"\g<1>v{ctx['ver']}\2",
+        r'(<a\b[^>]*\bdata-release-dl-short\b[^>]*>)Download v[^<]+(</a>)',
+        rf"\g<1>Download v{ctx['ver']}\2",
         s,
-        "index.html release version badges",
+        "index.html topbar download label",
     )
     s = must_sub(
-        r'(<(?:dd|span)\b[^>]*\bdata-release-artifact\b[^>]*>)[^<]+(</(?:dd|span)>)',
+        r'(<h2 id="install-title" data-install-heading>)Install v[^<]+ on Android(</h2>)',
+        rf"\g<1>Install v{ctx['ver']} on Android\2",
+        s,
+        "index.html install heading",
+    )
+    s = must_sub(
+        r'(<dd class="mono" data-release-artifact>)[^<]+(</dd>)',
         rf"\g<1>{ctx['apk_name']} ({ctx['apk_size_mb']})\2",
         s,
-        "index.html artifact labels",
+        "index.html artifact row",
     )
     if ctx["apk_sha"]:
         s = must_sub(
-            r'(<(?:dd|span)\b[^>]*\bdata-apk-sha256\b[^>]*>)[^<]+(</(?:dd|span)>)',
+            r'(<dd class="mono" data-apk-sha256>)[^<]+(</dd>)',
             rf"\g<1>{ctx['apk_sha']}\2",
             s,
             "index.html apk sha256 row",
         )
     s = must_sub(
-        r'(<a\b[^>]*\bdata-release-dl-full\b[^>]*>[\s\S]*?)Download v[^<]+ APK([\s\S]*?</a>)',
+        r'(<a\b[^>]*\bdata-release-dl-full\b[^>]*>)Download v[^<]+ APK(</a>)',
         rf"\g<1>Download v{ctx['ver']} APK\2",
         s,
-        "index.html primary download label",
+        "index.html install download label",
     )
 
     s = re.sub(r'(\./styles\.css\?v=)\d+', rf"\g<1>{ctx['ver_code']}", s)

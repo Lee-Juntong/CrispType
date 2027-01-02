@@ -67,7 +67,6 @@ aapt2 link \
   --manifest /tmp/build/AndroidManifest.xml \
   --java /tmp/build/gen \
   -A "$REPO_ROOT/app/src/main/assets" \
-  -0 .bin \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
   --replace-version \
@@ -102,15 +101,19 @@ with zipfile.ZipFile("/tmp/build/unsigned.apk", "w") as zout:
         for item in zin.infolist():
             if item.filename in ("assets/cn_lexicon.tsv", "assets/en_lexicon.tsv", "assets/mined_bigrams.tsv"):
                 continue
-            is_stored = item.filename in ("resources.arsc", "assets/crisptype_mmap.bin")
+            is_stored = (item.filename == "resources.arsc")
             zi = zipfile.ZipInfo(item.filename)
-            zi.compress_type = zipfile.ZIP_STORED if is_stored else zipfile.ZIP_DEFLATED
-            zout.writestr(zi, zin.read(item.filename))
+            if is_stored:
+                zi.compress_type = zipfile.ZIP_STORED
+                zout.writestr(zi, zin.read(item.filename), compress_type=zipfile.ZIP_STORED)
+            else:
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zout.writestr(zi, zin.read(item.filename), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     for df in sorted(glob.glob("/tmp/build/dex/classes*.dex")):
         zi = zipfile.ZipInfo(os.path.basename(df))
         zi.compress_type = zipfile.ZIP_DEFLATED
         with open(df, "rb") as f:
-            zout.writestr(zi, f.read())
+            zout.writestr(zi, f.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     with zipfile.ZipFile("/tmp/deps/sherpa-static.aar", "r") as zaar:
         for item in zaar.infolist():
             if item.filename.startswith("jni/arm64-v8a/") and item.filename.endswith(".so"):
