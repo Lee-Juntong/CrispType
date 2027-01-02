@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 import kotlin.math.ln
 import kotlin.math.log10
@@ -170,33 +171,36 @@ class BilingualLexiconEngine(private val context: Context) {
         private const val OVERLAY_DIR = "lexicons"
         private const val LEGACY_BROKEN_OVERLAY_V1 = "rime_ice_cn.tsv"
         private const val LEGACY_FLATTENED_OVERLAY_V2 = "rime_ice_cn_v2.tsv"
-        private const val OVERLAY_CN = "rime_ice_cn_v3.tsv"
-        private const val OVERLAY_EN = "rime_ice_en_v3.tsv"
-        private const val OVERLAY_META = "rime_ice_meta_v3.txt"
+        private const val LEGACY_PRE_V26_OVERLAY_CN_V3 = "rime_ice_cn_v3.tsv"
+        private const val LEGACY_PRE_V26_OVERLAY_EN_V3 = "rime_ice_en_v3.tsv"
+        private const val LEGACY_PRE_V26_OVERLAY_META_V3 = "rime_ice_meta_v3.txt"
+        private const val OVERLAY_CN = "ext_overlay_cn_v4.tsv"
+        private const val OVERLAY_EN = "ext_overlay_en_v4.tsv"
+        private const val OVERLAY_META = "ext_overlay_meta_v4.txt"
         private const val ONLINE_HOTWORDS_CN = "online_hotwords_cn_v1.tsv"
         private const val ONLINE_HOTWORDS_EN = "online_hotwords_en_v1.tsv"
         private const val ONLINE_HOTWORDS_META = "online_hotwords_meta_v1.txt"
         private const val CUSTOM_HOTWORDS_FILE = "custom_hotwords_v1.txt"
         private const val USER_LEARNING_FILE_V2 = "user_learning_v2.tsv"
 
-        private val RIME_ICE_URLS = listOf(
-            "https://ghfast.top/https://github.com/iDvel/rime-ice/releases/download/nightly/full.zip",
-            "https://github.com/iDvel/rime-ice/releases/download/nightly/full.zip"
+        private fun buildMultiCdnGithubUrls(repo: String, branch: String, path: String): List<String> = listOf(
+            "https://testingcf.jsdelivr.net/gh/$repo@$branch/$path",
+            "https://fastly.jsdelivr.net/gh/$repo@$branch/$path",
+            "https://cdn.jsdelivr.net/gh/$repo@$branch/$path",
+            "https://raw.githubusercontent.com/$repo/$branch/$path"
+        )
+
+        private val EXT_LEXICON_FEED_URLS: List<Pair<String, List<String>>> = listOf(
+            "cn_hot" to buildMultiCdnGithubUrls("gaboolic/rime-frost", "master", "cn_dicts_cell/exthot.dict.yaml"),
+            "cn_ext" to buildMultiCdnGithubUrls("iDvel/rime-ice", "main", "cn_dicts/ext.dict.yaml"),
+            "cn_others" to buildMultiCdnGithubUrls("iDvel/rime-ice", "main", "cn_dicts/others.dict.yaml"),
+            "en_ext" to buildMultiCdnGithubUrls("iDvel/rime-ice", "main", "en_dicts/en_ext.dict.yaml")
         )
 
         private val FAST_HOTWORD_FEED_URLS: List<Pair<String, List<String>>> = listOf(
-            "cn_hot" to listOf(
-                "https://ghfast.top/https://raw.githubusercontent.com/gaboolic/rime-frost/master/cn_dicts_cell/exthot.dict.yaml",
-                "https://raw.githubusercontent.com/gaboolic/rime-frost/master/cn_dicts_cell/exthot.dict.yaml"
-            ),
-            "cn_others" to listOf(
-                "https://ghfast.top/https://raw.githubusercontent.com/iDvel/rime-ice/main/cn_dicts/others.dict.yaml",
-                "https://raw.githubusercontent.com/iDvel/rime-ice/main/cn_dicts/others.dict.yaml"
-            ),
-            "en_ext" to listOf(
-                "https://ghfast.top/https://raw.githubusercontent.com/iDvel/rime-ice/main/en_dicts/en_ext.dict.yaml",
-                "https://raw.githubusercontent.com/iDvel/rime-ice/main/en_dicts/en_ext.dict.yaml"
-            )
+            "cn_hot" to buildMultiCdnGithubUrls("gaboolic/rime-frost", "master", "cn_dicts_cell/exthot.dict.yaml"),
+            "cn_others" to buildMultiCdnGithubUrls("iDvel/rime-ice", "main", "cn_dicts/others.dict.yaml"),
+            "en_ext" to buildMultiCdnGithubUrls("iDvel/rime-ice", "main", "en_dicts/en_ext.dict.yaml")
         )
 
         private val BUILTIN_VOICE_PROPER_HOTWORDS = listOf(
@@ -246,6 +250,9 @@ class BilingualLexiconEngine(private val context: Context) {
             runCatching { File(dir, LEGACY_BROKEN_OVERLAY_V1).delete() }
             runCatching { File(dir, LEGACY_FLATTENED_OVERLAY_V2).delete() }
             runCatching { File(dir, "rime_ice_meta_v2.txt").delete() }
+            runCatching { File(dir, LEGACY_PRE_V26_OVERLAY_CN_V3).delete() }
+            runCatching { File(dir, LEGACY_PRE_V26_OVERLAY_EN_V3).delete() }
+            runCatching { File(dir, LEGACY_PRE_V26_OVERLAY_META_V3).delete() }
         }
 
         fun getOverlayStatus(context: Context): Pair<Boolean, String> {
@@ -255,13 +262,13 @@ class BilingualLexiconEngine(private val context: Context) {
             val meta = File(dir, OVERLAY_META)
             val hotMeta = File(dir, ONLINE_HOTWORDS_META)
             val hotSuffix = if (hotMeta.exists()) " · " + hotMeta.readText(Charsets.UTF_8).lines().firstOrNull().orEmpty() else ""
-            return if (cn.exists() && cn.length() > 500_000L) {
-                val desc = if (meta.exists()) meta.readText(Charsets.UTF_8).trim() else "已启用在线扩展词库"
+            val builtInTotal = BinaryMmapLexicon.getTotalBuiltInCnCount(context) + BinaryMmapLexicon.getTotalBuiltInEnCount(context)
+            val builtInWan = String.format("%.1f", builtInTotal.coerceAtLeast(1_897_000) / 10_000.0)
+            return if (cn.exists() && cn.length() > 20_000L) {
+                val desc = if (meta.exists()) meta.readText(Charsets.UTF_8).trim() else "内置 ${builtInWan} 万词库 · 已启用在线扩展词库"
                 true to (desc + hotSuffix)
             } else {
-                val builtInTotal = BinaryMmapLexicon.getTotalBuiltInCnCount(context) + BinaryMmapLexicon.getTotalBuiltInEnCount(context)
-                val wan = (builtInTotal.coerceAtLeast(1_850_000) / 10_000)
-                false to ("内置 ${wan} 万+ 现代全领域双语词库（含 2026 消费品牌与新热词）" + hotSuffix)
+                false to ("内置 ${builtInWan} 万现代全领域双语词库（含 2026 消费品牌与新热词）" + hotSuffix)
             }
         }
 
@@ -479,7 +486,7 @@ class BilingualLexiconEngine(private val context: Context) {
                             try {
                                 onProgress("正在同步在线热词源…")
                                 downloadFileWithRedirects(u, tmpFile) { _ -> }
-                                if (tmpFile.exists() && tmpFile.length() > 1000L) {
+                                if (tmpFile.exists() && tmpFile.length() > 1000L && isLikelyValidDictFile(tmpFile)) {
                                     ok = true
                                     break
                                 }
@@ -716,173 +723,79 @@ class BilingualLexiconEngine(private val context: Context) {
         ) {
             Thread({
                 purgeLegacyBrokenOverlays(context)
-                val dir = File(context.filesDir, OVERLAY_DIR)
-                dir.mkdirs()
-                val tmpZip = File(dir, "rime_ice_tmp.zip")
+                val dir = File(context.filesDir, OVERLAY_DIR).apply { mkdirs() }
                 try {
-                    var downloaded = false
-                    var lastErr = ""
-                    for (u in RIME_ICE_URLS) {
-                        try {
-                            onProgress("正在连接在线词库源…")
-                            downloadFileWithRedirects(u, tmpZip) { mb ->
-                                onProgress("正在下载完整扩展词库 (${String.format("%.1f", mb)} MB)…")
+                    val charPy = buildBuiltInCharPinyinLookup(context)
+                    val cnMap = HashMap<Pair<String, String>, Int>(131_072)
+                    val enMap = HashMap<String, Pair<String, Int>>(16_384)
+                    var fetchedFeeds = 0
+                    val totalFeeds = EXT_LEXICON_FEED_URLS.size
+
+                    for ((idx, pair) in EXT_LEXICON_FEED_URLS.withIndex()) {
+                        val (feedType, urls) = pair
+                        val tmpFile = File(dir, "ext_feed_${feedType}.yaml")
+                        var ok = false
+                        for (u in urls) {
+                            try {
+                                onProgress("正在通过多节点同步扩展词库 (${idx + 1}/$totalFeeds)…")
+                                downloadFileWithRedirects(u, tmpFile) { mb ->
+                                    if (mb >= 0.3) {
+                                        onProgress("正在同步扩展词库 (${idx + 1}/$totalFeeds · ${String.format("%.1f", mb)} MB)…")
+                                    }
+                                }
+                                if (tmpFile.exists() && tmpFile.length() > 1000L && isLikelyValidDictFile(tmpFile)) {
+                                    ok = true
+                                    break
+                                }
+                            } catch (_: Throwable) {
                             }
-                            if (tmpZip.exists() && tmpZip.length() > 5_000_000L) {
-                                downloaded = true
-                                break
-                            }
-                        } catch (e: Throwable) {
-                            lastErr = e.message ?: e.javaClass.simpleName
+                        }
+                        if (!ok) {
+                            tmpFile.delete()
+                            continue
+                        }
+                        fetchedFeeds++
+                        val content = tmpFile.readText(Charsets.UTF_8)
+                        tmpFile.delete()
+
+                        if (feedType == "en_ext") {
+                            parseRimeEnglishDictText(content, enMap, baseWeight = 2200)
+                        } else {
+                            val defaultWt = if (feedType == "cn_hot") 20_500 else 16_500
+                            parseRimeChineseDictText(content, charPy, cnMap, defaultHotwordWeight = defaultWt)
                         }
                     }
-                    if (!downloaded) {
-                        onComplete(false, "下载失败 ($lastErr)，请检查网络后重试")
+
+                    if (fetchedFeeds == 0 || (cnMap.isEmpty() && enMap.isEmpty())) {
+                        onComplete(false, "下载失败：当前网络无法连接词库节点，请检查网络后重试")
                         return@Thread
                     }
 
-                    onProgress("正在解析基础词库与现代扩展热词…")
-                    val cnMap = HashMap<Pair<String, String>, Int>(450_000)
-                    val enMap = HashMap<String, Pair<String, Int>>(32_768)
-                    val charBestPy = HashMap<Char, Pair<String, Long>>(12_288)
-                    // Pre-seed with built-in 8105 character table so tencent.dict.yaml never misses chars regardless of zip order!
-                    for ((ch, py) in buildBuiltInCharPinyinLookup(context)) {
-                        charBestPy[ch] = py to 50L
-                    }
-                    var tencentBytes: ByteArray? = null
-
-                    val annotatedFiles = setOf(
-                        "cn_dicts/8105.dict.yaml",
-                        "cn_dicts/base.dict.yaml",
-                        "cn_dicts/ext.dict.yaml",
-                        "cn_dicts/others.dict.yaml"
-                    )
-
-                    ZipInputStream(BufferedInputStream(FileInputStream(tmpZip), 65536)).use { zis ->
-                        var entry = zis.nextEntry
-                        while (entry != null) {
-                            val name = entry.name
-                            val matchedCn = annotatedFiles.firstOrNull { name == it || name.endsWith("/$it") }
-                            if (!entry.isDirectory && matchedCn != null) {
-                                val entryBytes = readCurrentZipEntryBytes(zis)
-                                val isSingle = matchedCn.endsWith("8105.dict.yaml")
-                                var inBody = false
-                                for (rawLine in entryBytes.toString(Charsets.UTF_8).lineSequence()) {
-                                    val s = rawLine.trim()
-                                    if (s == "...") {
-                                        inBody = true
-                                        continue
-                                    }
-                                    if (!inBody || s.isEmpty() || s.startsWith("#")) continue
-                                    val t1 = s.indexOf('\t')
-                                    if (t1 <= 0) continue
-                                    val t2 = s.indexOf('\t', t1 + 1)
-                                    val w = s.substring(0, t1).trim()
-                                    if (w.length !in 1..8) continue
-                                    val pyRaw = (if (t2 > t1) s.substring(t1 + 1, t2) else s.substring(t1 + 1)).trim()
-                                    if (pyRaw == "zhei" || pyRaw == "nei") continue
-                                    var rawWt = 60L
-                                    if (t2 > t1) {
-                                        val wStr = s.substring(t2 + 1).trim().trimEnd('%')
-                                        rawWt = wStr.toDoubleOrNull()?.toLong() ?: 60L
-                                    }
-                                    val pyParts = pyRaw.lowercase().split(' ').filter { part ->
-                                        part.isNotEmpty() && part.all { it in 'a'..'z' }
-                                    }
-                                    if (pyParts.size != w.length && isSingle) continue
-                                    if (pyParts.isNotEmpty()) {
-                                        if (isSingle && w.length == 1) {
-                                            val ch = w[0]
-                                            val prevBest = charBestPy[ch]
-                                            if (prevBest == null || rawWt > prevBest.second) {
-                                                charBestPy[ch] = pyParts[0] to rawWt
-                                            }
-                                        }
-                                        // Preserve 0-weight new words in ext.dict.yaml / others.dict.yaml with clean 28,000 floor!
-                                        val normWt = if (!isSingle && rawWt <= 5L) 28_000 else calibrateRimeCorpusWeight(rawWt, isSingle)
-                                        val k = w to pyParts.joinToString("'")
-                                        val prev = cnMap[k] ?: -1
-                                        if (normWt > prev) cnMap[k] = normWt
-                                    }
-                                }
-                            } else if (!entry.isDirectory && (name == "cn_dicts/tencent.dict.yaml" || name.endsWith("/cn_dicts/tencent.dict.yaml"))) {
-                                tencentBytes = readCurrentZipEntryBytes(zis)
-                            } else if (!entry.isDirectory && (name.endsWith("en_dicts/en.dict.yaml") || name.endsWith("en_dicts/en_ext.dict.yaml"))) {
-                                val entryBytes = readCurrentZipEntryBytes(zis)
-                                val baseW = if (name.endsWith("en_ext.dict.yaml")) 2000 else 1000
-                                parseRimeEnglishDictText(entryBytes.toString(Charsets.UTF_8), enMap, baseW)
-                            }
-                            zis.closeEntry()
-                            entry = zis.nextEntry
-                        }
-                    }
-
-                    // Fixed Tencent modern phrase importer: tencent.dict.yaml uses weight=100 (previously skipped by rawWt < 115L!)
-                    tencentBytes?.let { tBytes ->
-                        var inBody = false
-                        var addedTencent = 0
-                        for (rawLine in tBytes.toString(Charsets.UTF_8).lineSequence()) {
-                            val s = rawLine.trim()
-                            if (s == "...") {
-                                inBody = true
-                                continue
-                            }
-                            if (!inBody || s.isEmpty() || s.startsWith("#")) continue
-                            val cols = s.split('\t')
-                            val w = cols[0].trim()
-                            if (w.length !in 2..6) continue
-                            if (w.any { it.code !in 0x4E00..0x9FFF }) continue
-                            val rawWt = cols.lastOrNull()?.trim()?.toLongOrNull()?.takeIf { cols.size >= 2 } ?: 100L
-                            if (rawWt < 50L) continue
-                            val pyList = ArrayList<String>(w.length)
-                            var allOk = true
-                            for (ch in w) {
-                                val p = charBestPy[ch]?.first
-                                if (p == null) {
-                                    allOk = false
-                                    break
-                                }
-                                pyList.add(p)
-                            }
-                            if (allOk) {
-                                val key = w to pyList.joinToString("'")
-                                // Preserve file order boost (sorted by frequency in tencent.dict.yaml) so top phrases rank higher
-                                val orderBonus = ((130_000 - addedTencent).coerceAtLeast(0)) / 12
-                                val normWt = max(46_000 + orderBonus, calibrateRimeCorpusWeight(rawWt * 8L, false))
-                                val prev = cnMap[key] ?: -1
-                                if (normWt > prev) {
-                                    cnMap[key] = normWt
-                                    addedTencent++
-                                }
-                                if (addedTencent >= 130_000) break
-                            }
-                        }
-                    }
-
-                    val singles = cnMap.entries.filter { it.key.first.length == 1 }.sortedByDescending { it.value }
-                    val multis = cnMap.entries.filter { it.key.first.length >= 2 }
+                    onProgress("正在合并扩展新词与现代专名…")
+                    val sortedCn = cnMap.entries
                         .sortedWith(compareByDescending<Map.Entry<Pair<String, String>, Int>> { it.value }.thenBy { it.key.first.length })
-                        .take(330_000)
-                    val sortedCn = (singles + multis).sortedByDescending { it.value }
+                        .take(120_000)
 
-                    val tmpCn = File(dir, "$OVERLAY_CN.tmp")
-                    BufferedWriter(OutputStreamWriter(FileOutputStream(tmpCn), Charsets.UTF_8), 65536).use { bw ->
-                        for (e in sortedCn) {
-                            bw.write(e.key.second)
-                            bw.write("\t")
-                            bw.write(e.key.first)
-                            bw.write("\t")
-                            bw.write(e.value.toString())
-                            bw.write("\n")
+                    if (sortedCn.isNotEmpty()) {
+                        val tmpCn = File(dir, "$OVERLAY_CN.tmp")
+                        BufferedWriter(OutputStreamWriter(FileOutputStream(tmpCn), Charsets.UTF_8), 65536).use { bw ->
+                            for (e in sortedCn) {
+                                bw.write(e.key.second)
+                                bw.write("\t")
+                                bw.write(e.key.first)
+                                bw.write("\t")
+                                bw.write(e.value.toString())
+                                bw.write("\n")
+                            }
                         }
+                        tmpCn.renameTo(File(dir, OVERLAY_CN))
                     }
-                    tmpCn.renameTo(File(dir, OVERLAY_CN))
 
-                    val enCount = enMap.size.coerceAtMost(32_000)
+                    val enCount = enMap.size.coerceAtMost(24_000)
                     if (enMap.isNotEmpty()) {
                         val tmpEn = File(dir, "$OVERLAY_EN.tmp")
                         BufferedWriter(OutputStreamWriter(FileOutputStream(tmpEn), Charsets.UTF_8), 32768).use { bw ->
-                            for ((k, pair) in enMap.entries.sortedByDescending { it.value.second }.take(32_000)) {
+                            for ((k, pair) in enMap.entries.sortedByDescending { it.value.second }.take(24_000)) {
                                 bw.write(k)
                                 bw.write("\t")
                                 bw.write(pair.first)
@@ -894,41 +807,39 @@ class BilingualLexiconEngine(private val context: Context) {
                         tmpEn.renameTo(File(dir, OVERLAY_EN))
                     }
 
-                    val totalWan = (sortedCn.size + enCount) / 10000.0
-                    val summary = String.format("已启用扩展词库（共 %.1f 万词条）", totalWan)
+                    val builtInTotal = BinaryMmapLexicon.getTotalBuiltInCnCount(context) + BinaryMmapLexicon.getTotalBuiltInEnCount(context)
+                    val builtInWan = String.format("%.1f", builtInTotal.coerceAtLeast(1_897_000) / 10_000.0)
+                    val extWan = (sortedCn.size + enCount) / 10_000.0
+                    val summary = String.format("内置 %s 万词库 · 已叠加 %.1f 万在线扩展新词", builtInWan, extWan)
                     File(dir, OVERLAY_META).writeText(summary, Charsets.UTF_8)
-                    tmpZip.delete()
 
-                    // Also trigger fast online hotword feed merge right after
                     activeInstance?.get()?.reloadAsync()
-                    onComplete(true, String.format("扩展词库已更新（%.1f 万词条生效）", totalWan))
-                } catch (e: Throwable) {
-                    tmpZip.delete()
-                    onComplete(false, "解析失败: ${e.message}")
+                    onComplete(true, String.format("扩展词库已更新（新增 %.1f 万在线扩展新词）", extWan))
+                } catch (_: Throwable) {
+                    onComplete(false, "扩展词库更新失败，请稍后重试")
                 }
             }, "CrispType-LexiconImporter").start()
         }
 
-        private fun readCurrentZipEntryBytes(zis: ZipInputStream): ByteArray {
-            val bos = ByteArrayOutputStream(262144)
-            val buf = ByteArray(16384)
-            while (true) {
-                val n = zis.read(buf)
-                if (n < 0) break
-                bos.write(buf, 0, n)
-            }
-            return bos.toByteArray()
-        }
+        private fun isLikelyValidDictFile(file: File): Boolean =
+            runCatching {
+                val head = ByteArray(256)
+                val n = FileInputStream(file).use { it.read(head) }
+                if (n <= 0) return@runCatching false
+                val s = String(head, 0, n, Charsets.UTF_8).trimStart().lowercase()
+                !s.startsWith("<!doctype html") && !s.startsWith("<html") && !s.startsWith("access denied")
+            }.getOrDefault(false)
 
         private fun downloadFileWithRedirects(urlStr: String, dest: File, onMb: (Double) -> Unit) {
             var currentUrl = urlStr
             var redirects = 0
             while (redirects < 6) {
                 val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 45000
+                    connectTimeout = 8000
+                    readTimeout = 20000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "CrispType-Android/1.5.0")
+                    setRequestProperty("User-Agent", "CrispType-Android/2.6.1")
+                    setRequestProperty("Accept-Encoding", "gzip")
                 }
                 val code = conn.responseCode
                 if (code in 301..308) {
@@ -942,7 +853,10 @@ class BilingualLexiconEngine(private val context: Context) {
                     conn.disconnect()
                     throw IllegalStateException("HTTP $code")
                 }
-                conn.inputStream.use { ins ->
+                val isGzip = conn.contentEncoding?.lowercase()?.contains("gzip") == true
+                val rawStream = conn.inputStream
+                val decodedStream = if (isGzip) GZIPInputStream(rawStream) else rawStream
+                decodedStream.use { ins ->
                     FileOutputStream(dest).use { outs ->
                         val buf = ByteArray(32768)
                         var total = 0L
@@ -952,7 +866,7 @@ class BilingualLexiconEngine(private val context: Context) {
                             if (n < 0) break
                             outs.write(buf, 0, n)
                             total += n
-                            if (total - lastReport >= 512 * 1024L) {
+                            if (total - lastReport >= 256 * 1024L) {
                                 lastReport = total
                                 onMb(total / (1024.0 * 1024.0))
                             }
@@ -1404,7 +1318,7 @@ class BilingualLexiconEngine(private val context: Context) {
         // 2. Merge optional full Rime-Ice + Tencent v3 overlay
         val lexDir = File(context.filesDir, OVERLAY_DIR)
         val overlayCnFile = File(lexDir, OVERLAY_CN)
-        if (overlayCnFile.exists() && overlayCnFile.length() > 500_000L) {
+        if (overlayCnFile.exists() && overlayCnFile.length() > 20_000L) {
             runCatching { FileInputStream(overlayCnFile).use { readCnStreamIntoMap(it) } }
         }
 

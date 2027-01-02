@@ -5,6 +5,7 @@ package io.github.leejuntong.crisptype
 
 import android.content.Context
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -140,16 +141,63 @@ object BinaryMmapLexicon {
         }
     }
 
+    private fun resolveAppVersionCode(context: Context): Long =
+        runCatching {
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                pInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pInfo.versionCode.toLong()
+            }
+        }.getOrDefault(261L)
+
     fun ensureMapped(context: Context): Boolean {
         if (mappedBuffer != null) return true
         synchronized(this) {
             if (mappedBuffer != null) return true
-            return try {
+            // Path 1: Direct zero-copy APK asset mmap when stored uncompressed (ZIP_STORED)
+            try {
                 context.assets.openFd(ASSET_NAME).use { afd ->
                     afd.createInputStream().use { fis ->
                         val buf = fis.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.length)
-                        parseHeaderLocked(buf)
+                        if (parseHeaderLocked(buf)) return true
                     }
+                }
+            } catch (_: Throwable) {
+                // Expected when crisptype_mmap.bin is stored ZIP_DEFLATED inside APK to save ~22 MB download size
+            }
+            // Path 2: One-time atomic native-zlib extraction to noBackupFilesDir -> zero-heap FileChannel.map(READ_ONLY)
+            return try {
+                val cacheDir = (context.noBackupFilesDir ?: context.filesDir).apply { mkdirs() }
+                val verCode = resolveAppVersionCode(context)
+                val targetFile = File(cacheDir, "crisptype_mmap_vc${verCode}.bin")
+                if (!targetFile.exists() || targetFile.length() < 1_000_000L) {
+                    cacheDir.listFiles()?.forEach { f ->
+                        if (f.name.startsWith("crisptype_mmap_") && f.name != targetFile.name) {
+                            runCatching { f.delete() }
+                        }
+                    }
+                    val tmpFile = File(cacheDir, "crisptype_mmap_vc${verCode}.bin.tmp")
+                    context.assets.open(ASSET_NAME).use { ins ->
+                        FileOutputStream(tmpFile).use { outs ->
+                            val copyBuf = ByteArray(131072)
+                            while (true) {
+                                val n = ins.read(copyBuf)
+                                if (n < 0) break
+                                outs.write(copyBuf, 0, n)
+                            }
+                            runCatching { outs.fd.sync() }
+                        }
+                    }
+                    if (!tmpFile.renameTo(targetFile)) {
+                        tmpFile.copyTo(targetFile, overwrite = true)
+                        tmpFile.delete()
+                    }
+                }
+                RandomAccessFile(targetFile, "r").use { raf ->
+                    val buf = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0L, raf.length())
+                    parseHeaderLocked(buf)
                 }
             } catch (_: Throwable) {
                 false

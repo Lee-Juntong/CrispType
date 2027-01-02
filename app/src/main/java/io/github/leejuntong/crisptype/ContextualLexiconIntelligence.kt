@@ -39,6 +39,7 @@ object ContextualLexiconIntelligence {
 
     data class LocalSlmPreset(
         val modelId: String,
+        val shortLabel: String,
         val displayTitle: String,
         val ggufHint: String,
         val ramBudget: String,
@@ -47,14 +48,8 @@ object ContextualLexiconIntelligence {
 
     val SLM_PRESETS_2026: List<LocalSlmPreset> = listOf(
         LocalSlmPreset(
-            modelId = "mnn-pocket-0.3b",
-            displayTitle = "MNN-Pocket-0.3B (超轻极速 · 173MB INT4)",
-            ggufHint = "MNN-Pocket-0.3B-Instruct-Q4_K_M.gguf",
-            ramBudget = "~228 MB",
-            bestFor = "旗舰与中端机型常驻后台瞬时同音消歧、零感知口癖清洗"
-        ),
-        LocalSlmPreset(
             modelId = "minicpm5-1b",
+            shortLabel = "MiniCPM5-1B",
             displayTitle = "MiniCPM5-1B (推荐 · 端侧均衡首选)",
             ggufHint = "MiniCPM5-1B-Instruct-Q4_K_M.gguf",
             ramBudget = "~720 MB",
@@ -62,13 +57,23 @@ object ContextualLexiconIntelligence {
         ),
         LocalSlmPreset(
             modelId = "qwen3.5-2b",
+            shortLabel = "Qwen3.5-2B",
             displayTitle = "Qwen3.5-2B (高准度 · 12GB+ 旗舰机型)",
             ggufHint = "Qwen3.5-2B-Instruct-Q4_K_M.gguf",
             ramBudget = "~1.35 GB",
             bestFor = "长句上下文语义理解、中英混输与专业术语消歧"
         ),
         LocalSlmPreset(
+            modelId = "qwen3.5-0.8b",
+            shortLabel = "Qwen3.5-0.8B",
+            displayTitle = "Qwen3.5-0.8B (轻量极速 · 8GB 内存友好)",
+            ggufHint = "Qwen3.5-0.8B-Instruct-Q4_K_M.gguf",
+            ramBudget = "~560 MB",
+            bestFor = "超低内存占用下的基础口癖清理与快速短句修正"
+        ),
+        LocalSlmPreset(
             modelId = "hunyuan-1.8b",
+            shortLabel = "Hunyuan-1.8B",
             displayTitle = "Hunyuan-1.8B (中文书面/办公自然度)",
             ggufHint = "Hunyuan-1.8B-Instruct-Q4_K_M.gguf",
             ramBudget = "~1.20 GB",
@@ -76,17 +81,19 @@ object ContextualLexiconIntelligence {
         ),
         LocalSlmPreset(
             modelId = "gemma-4-e2b",
+            shortLabel = "Gemma-4-E2B",
             displayTitle = "Gemma-4-E2B (多语种与代码/学术混输)",
             ggufHint = "gemma-4-E2B-it-Q4_K_M.gguf",
             ramBudget = "~1.45 GB",
             bestFor = "中英双语、编程代码注释与数学学术写作场景"
         ),
         LocalSlmPreset(
-            modelId = "qwen3.5-0.8b",
-            displayTitle = "Qwen3.5-0.8B (轻量极速 · 8GB 内存友好)",
-            ggufHint = "Qwen3.5-0.8B-Instruct-Q4_K_M.gguf",
-            ramBudget = "~560 MB",
-            bestFor = "超低内存占用下的基础口癖清理与快速短句修正"
+            modelId = "mnn-pocket-0.3b",
+            shortLabel = "MNN-0.3B",
+            displayTitle = "MNN-Pocket-0.3B (超轻常驻 · 173MB INT4)",
+            ggufHint = "MNN-Pocket-0.3B-Instruct-Q4_K_M.gguf",
+            ramBudget = "~228 MB",
+            bestFor = "中端与旗舰机型常驻后台瞬时同音消歧、零感知口癖清洗"
         )
     )
 
