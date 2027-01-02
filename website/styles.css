@@ -449,6 +449,12 @@ a:hover {
   padding-block: var(--section-gap-s);
 }
 
+.section--graphite h1,
+.section--graphite h2,
+.section--graphite h3 {
+  color: var(--color-graphite-ink);
+}
+
 .section--graphite p {
   color: var(--color-graphite-muted);
 }
